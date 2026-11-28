@@ -1,0 +1,4 @@
+# Build-time only: packages the FastAPI backend for the desktop sidecar.
+# Install into the project venv with:
+#   .venv/Scripts/python.exe -m pip install -r desktop/requirements-desktop.txt
+pyinstaller>=6.10

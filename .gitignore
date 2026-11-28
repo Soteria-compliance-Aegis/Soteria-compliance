@@ -10,6 +10,12 @@ output/
 .DS_Store
 *.log
 
+# Desktop build output (sidecar binaries and Rust artifacts are rebuildable)
+src-tauri/target/
+src-tauri/binaries/
+src-tauri/gen/
+desktop/.build/
+
 # Local secrets and audit state
 input/
 outreach_batch/
@@ -18,3 +24,9 @@ outreach_batch/
 !.env.example
 data/
 *.log
+
+# Local databases / SQLite state (never commit audit data)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3

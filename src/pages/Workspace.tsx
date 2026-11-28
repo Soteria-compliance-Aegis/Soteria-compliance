@@ -32,10 +32,11 @@ import {
   fetchStats,
   formatBytes,
   formatWhen,
+  isAuthError,
   openFindings,
   reauditDocument,
   remediationOf,
-  reportUrl,
+  downloadReport,
   uploadDocument,
 } from '../lib/aegis'
 import type { Counts, DocumentDetail, DocumentSummary, Finding, Health, Stats, Status } from '../lib/aegis'
@@ -208,7 +209,7 @@ function Overview() {
   const [docs, setDocs] = useState<DocumentSummary[] | null>(null)
   const [stats, setStats] = useState<Stats | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<{ message: string; auth: boolean } | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -219,7 +220,7 @@ function Overview() {
       setStats(totals)
       setLoadError(null)
     } catch (error) {
-      setLoadError((error as Error).message)
+      setLoadError({ message: (error as Error).message, auth: isAuthError(error) })
       setDocs([])
     }
   }, [])
@@ -318,8 +319,17 @@ function Overview() {
       </div>
 
       {loadError ? (
-        <Notice tone="error" title="The Soteria API is not answering" className="mb-3">
-          {loadError}. Start it with <span className="font-mono text-[13px]">python server.py</span>.
+        <Notice
+          tone="error"
+          title={loadError.auth ? "This workspace's API key was rejected" : "The Soteria API is not answering"}
+          className="mb-3"
+        >
+          {loadError.message}
+          {loadError.auth ? (
+            <> Set <span className="font-mono text-[13px]">VITE_AEGIS_API_KEY</span> to the key the server expects, then rebuild.</>
+          ) : (
+            <> Start it with <span className="font-mono text-[13px]">python server.py</span>.</>
+          )}
         </Notice>
       ) : null}
 
@@ -598,6 +608,8 @@ function DocumentView({ id }: { id: string }) {
   const [doc, setDoc] = useState<DocumentDetailView | null>(null)
   const [mode, setMode] = useState<'detail' | 'buyer'>('detail')
   const [error, setError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [downloading, setDownloading] = useState<'full' | 'teaser' | null>(null)
   const [rerunning, setRerunning] = useState(false)
   const [confirm, setConfirm] = useState(false)
 
@@ -623,22 +635,37 @@ function DocumentView({ id }: { id: string }) {
 
   const rerun = async () => {
     setRerunning(true)
+    setActionError(null)
     try {
       await reauditDocument(id)
       await load()
     } catch (caught) {
-      setError((caught as Error).message)
+      setActionError((caught as Error).message)
     } finally {
       setRerunning(false)
     }
   }
 
   const remove = async () => {
+    setActionError(null)
     try {
       await deleteDocument(id)
       navigate('/documents')
     } catch (caught) {
-      setError((caught as Error).message)
+      setActionError((caught as Error).message)
+    }
+  }
+
+  const download = async (kind: 'full' | 'teaser') => {
+    if (!doc) return
+    setDownloading(kind)
+    setActionError(null)
+    try {
+      await downloadReport(doc.id, kind, doc.name)
+    } catch (caught) {
+      setActionError((caught as Error).message)
+    } finally {
+      setDownloading(null)
     }
   }
 
@@ -693,19 +720,31 @@ function DocumentView({ id }: { id: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <StatePill doc={doc} />
-          <Button variant="secondary" size="sm" loading={rerunning} disabled={running} onClick={() => void rerun()}>
+          <Button variant="secondary" size="sm" loading={rerunning} disabled={running || downloading !== null} onClick={() => void rerun()}>
             <RefreshCw className="size-3.5" aria-hidden />
             Re-audit
           </Button>
           {doc.status === 'ready' ? (
             <>
-              <a className={buttonClass('primary', 'sm')} href={reportUrl(doc.id, 'full')} download>
+              <Button
+                variant="primary"
+                size="sm"
+                loading={downloading === 'full'}
+                disabled={downloading !== null && downloading !== 'full'}
+                onClick={() => void download('full')}
+              >
                 <Download className="size-3.5" aria-hidden />
                 Full report
-              </a>
-              <a className={buttonClass('ghost', 'sm')} href={reportUrl(doc.id, 'teaser')} download>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={downloading === 'teaser'}
+                disabled={downloading !== null && downloading !== 'teaser'}
+                onClick={() => void download('teaser')}
+              >
                 Teaser
-              </a>
+              </Button>
             </>
           ) : null}
           {confirm ? (
@@ -725,6 +764,12 @@ function DocumentView({ id }: { id: string }) {
           )}
         </div>
       </div>
+
+      {actionError ? (
+        <Notice tone="error" title="That action did not finish" className="mb-3">
+          {actionError}
+        </Notice>
+      ) : null}
 
       {doc.status === 'error' ? (
         <Notice tone="error" title="This audit failed" className="mb-3">

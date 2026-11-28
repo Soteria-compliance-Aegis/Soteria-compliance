@@ -18,6 +18,7 @@ as such.
 from __future__ import annotations
 
 import json
+import logs
 import re
 from typing import Any
 
@@ -225,7 +226,12 @@ def generate_artifact(
     try:
         parsed = _extract_json(raw)
     except (ValueError, json.JSONDecodeError) as exc:
-        print(f"[artifacts] unparseable response: {exc}")
+        logs.emit(
+            "model_response_unparseable",
+            level="warning",
+            endpoint="artifacts",
+            detail=f"{type(exc).__name__}: {exc}",
+        )
         parsed = {}
 
     return normalize_artifact(parsed if isinstance(parsed, dict) else {}, kind=kind, company=company)

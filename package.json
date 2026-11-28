@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "desktop:icon": "tauri icon public/favicon.svg",
+    "desktop:sidecar": "python desktop/build_sidecar.py",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "npm run build && npm run desktop:sidecar && tauri build"
   },
   "dependencies": {
     "hono": "^4.13.0",
@@ -20,6 +24,7 @@
     "@cloudflare/vite-plugin": "^1.64.0",
     "@cloudflare/workers-types": "^5.20261019.0",
     "@tailwindcss/vite": "^4.3.0",
+    "@tauri-apps/cli": "^2.12.6",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.1.0",

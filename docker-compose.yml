@@ -1,0 +1,53 @@
+# Production-ish local deployment: non-root, loopback-only publishing.
+#
+#   1. cp .env.example .env and set AEGIS_ENV=prod plus AEGIS_API_KEY
+#   2. docker compose up --build
+#   3. open http://127.0.0.1:8000
+#
+# Secrets come from .env (gitignored) through env_file; nothing is baked into
+# the image. The build arg only carries the public workspace key Vite inlines.
+
+services:
+  aegis:
+    build:
+      context: .
+      args:
+        VITE_AEGIS_API_KEY: ${VITE_AEGIS_API_KEY:-}
+    image: aegis-compliance:latest
+    env_file:
+      - .env
+    environment:
+      # These override anything in .env that would break container networking.
+      AEGIS_ENV: ${AEGIS_ENV:-prod}
+      AEGIS_HOST: 0.0.0.0
+      AEGIS_PORT: "8000"
+      AEGIS_DB: /app/data/aegis.db
+      AEGIS_LOG_LEVEL: ${AEGIS_LOG_LEVEL:-info}
+    # Publish on the host's loopback only; the app itself lives on the
+    # Compose-internal network and never listens on a public interface.
+    ports:
+      - "127.0.0.1:${AEGIS_PORT:-8000}:8000"
+    volumes:
+      # SQLite lives on a named volume so rebuilds keep audits and snapshots.
+      - aegis-data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  aegis-data:

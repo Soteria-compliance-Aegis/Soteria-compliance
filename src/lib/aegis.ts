@@ -322,22 +322,92 @@ export const ACCEPTED = '.pdf,.docx,.txt,.md'
 export const ACCEPTED_LABEL = 'PDF, DOCX or TXT'
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
-async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init)
-  if (!res.ok) {
-    let message = `${res.status} ${res.statusText}`
-    try {
-      const body = (await res.json()) as { detail?: string }
-      if (body?.detail) message = body.detail
-    } catch {
-      /* a non-JSON error body keeps the status line */
-    }
-    throw new Error(message)
-  }
-  return (await res.json()) as T
+/**
+ * Build-time key for deployments whose API requires auth. Vite inlines it, so
+ * it is a shared client key, not a per-user secret: leave it empty and use the
+ * server's local-dev fallback when the API is open.
+ */
+const API_KEY = (import.meta.env?.VITE_AEGIS_API_KEY ?? '').trim()
+
+function authHeaders(): Record<string, string> {
+  return API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {}
 }
 
-export const fetchHealth = () => json<Health>('/api/health')
+/** An API failure with its status, so callers can react to 401/403/429. */
+export class ApiError extends Error {
+  status: number
+  code: string
+
+  constructor(message: string, status: number, code = '') {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
+/** True when the failure means the workspace key was rejected, not the network. */
+export function isAuthError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
+}
+
+const AUTH_MESSAGE =
+  'This workspace rejected the request (401). Set VITE_AEGIS_API_KEY to the key the server requires, then rebuild.'
+const FORBIDDEN_MESSAGE =
+  "This key may not use this workspace (403). Check that it is the key the server expects and that its tenant is allowed."
+
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  const headers = { ...authHeaders(), ...((init?.headers as Record<string, string>) ?? {}) }
+  try {
+    return await fetch(path, { ...init, headers })
+  } catch {
+    throw new ApiError('Could not reach the Soteria API. Check that the server is running and try again.', 0, 'network_error')
+  }
+}
+
+/** Turn a non-2xx response into one readable ApiError. */
+async function apiError(res: Response): Promise<ApiError> {
+  let message = `${res.status} ${res.statusText}`.trim()
+  let code = ''
+  try {
+    const body = (await res.json()) as { detail?: unknown; error?: { code?: string } }
+    if (typeof body?.detail === 'string' && body.detail) message = body.detail
+    else if (Array.isArray(body?.detail) && body.detail.length) {
+      message = body.detail
+        .map((item) => {
+          const issue = item as { loc?: unknown[]; msg?: string }
+          const field = (issue.loc ?? []).filter((part) => part !== 'body').join('.')
+          return field ? `${field}: ${issue.msg ?? 'invalid value'}` : issue.msg ?? 'invalid value'
+        })
+        .join('; ')
+    }
+    if (typeof body?.error?.code === 'string') code = body.error.code
+  } catch {
+    /* a non-JSON error body keeps the status line */
+  }
+  if (res.status === 401) message = AUTH_MESSAGE
+  else if (res.status === 403) message = FORBIDDEN_MESSAGE
+  else if (res.status === 429) {
+    const retry = res.headers.get('retry-after')
+    message = `${message || 'Too many requests'}${retry ? ` Try again in ${retry}s.` : ' Try again shortly.'}`
+  } else if (res.status >= 500) {
+    message = `${message || 'The server failed to answer'}${code ? ` (${code})` : ''} Please retry in a moment.`
+  }
+  return new ApiError(message, res.status, code)
+}
+
+async function json<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await request(path, init)
+  if (!res.ok) throw await apiError(res)
+  try {
+    return (await res.json()) as T
+  } catch {
+    throw new ApiError('The server returned a malformed response. Retry, or check the server logs.', res.status, 'bad_json')
+  }
+}
+
+// The catalogues live behind auth; /api/health stays a bare probe in prod.
+export const fetchHealth = () => json<Health>('/api/config')
 export const fetchStats = () => json<Stats>('/api/stats')
 
 export const fetchDocuments = async () => (await json<{ documents: DocumentSummary[] }>('/api/documents')).documents
@@ -345,7 +415,7 @@ export const fetchDocument = (id: string) => json<DocumentDetail>(`/api/document
 export const reauditDocument = (id: string) => json<DocumentSummary>(`/api/documents/${id}/audit`, { method: 'POST' })
 
 export async function deleteDocument(id: string): Promise<void> {
-  const res = await fetch(`/api/documents/${id}`, { method: 'DELETE' })
+  const res = await request(`/api/documents/${id}`, { method: 'DELETE' })
   if (!res.ok && res.status !== 204) throw new Error(`Could not delete this document (${res.status}).`)
 }
 
@@ -461,6 +531,47 @@ export const fetchMonitoringHistory = async (limit = 50) =>
 
 export function reportUrl(id: string, kind: 'full' | 'teaser') {
   return `/api/documents/${id}/report?kind=${kind}`
+}
+
+/**
+ * Download a rendered report. A plain anchor cannot carry the bearer header,
+ * so the file is fetched and saved from a blob instead.
+ */
+export async function downloadReport(id: string, kind: 'full' | 'teaser', name: string): Promise<void> {
+  const res = await request(reportUrl(id, kind))
+  if (!res.ok) throw await apiError(res)
+
+  const contentType = res.headers.get('content-type') ?? ''
+  if (contentType.includes('application/json')) {
+    // A JSON body here is an error payload, not a report.
+    throw await apiError(res)
+  }
+
+  let blob: Blob
+  try {
+    blob = await res.blob()
+  } catch {
+    throw new ApiError('The report download was interrupted before it finished. Try again.', res.status, 'blob_read_failed')
+  }
+  if (!blob.size) {
+    throw new ApiError('The server returned an empty report. Re-audit the document, then download again.', res.status, 'empty_report')
+  }
+
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  const stem = name.replace(/\.[^.]+$/, '') || 'report'
+  link.href = url
+  link.download = `${stem}-${kind}.md`
+  try {
+    document.body.appendChild(link)
+    link.click()
+  } catch {
+    throw new ApiError('The browser blocked the download. Allow downloads for this site and try again.', res.status, 'download_blocked')
+  } finally {
+    link.remove()
+    // Revoking synchronously can cancel the save in some browsers.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 }
 
 export function formatBytes(bytes: number): string {

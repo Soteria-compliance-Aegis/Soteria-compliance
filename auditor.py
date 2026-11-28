@@ -7,6 +7,7 @@ limits so the free tier's 8,000 TPM ceiling is never deliberately crossed.
 from __future__ import annotations
 
 import json
+import logs
 import os
 import random
 import threading
@@ -239,7 +240,12 @@ def _chat(
                 raise
 
             delay = _retry_after(exc) or (2**attempt + random.random())
-            print(f"[auditor] {type(exc).__name__}: retrying in {delay:.1f}s")
+            logs.emit(
+                "model_retry",
+                level="warning",
+                detail=f"{type(exc).__name__}: retrying in {delay:.1f}s",
+                attempt=attempt + 1,
+            )
             time.sleep(delay)
             continue
 
@@ -254,13 +260,19 @@ def _chat(
                     "lower reasoning_effort or raise max_output_tokens"
                 )
             delay = 2**attempt + random.random()
-            print(f"[auditor] empty completion: retrying in {delay:.1f}s")
+            logs.emit(
+                "model_empty_completion",
+                level="warning",
+                detail=f"retrying in {delay:.1f}s",
+                attempt=attempt + 1,
+            )
             time.sleep(delay)
             continue
         if choice.finish_reason == "length":
-            print(
-                f"[auditor] response hit max_completion_tokens={max_output_tokens}; "
-                "some findings may be truncated"
+            logs.emit(
+                "model_output_truncated",
+                level="warning",
+                detail=f"hit max_completion_tokens={max_output_tokens}",
             )
         return text
     raise RuntimeError("unreachable: retry loop exhausted")
@@ -492,7 +504,13 @@ def audit_document(
     try:
         parsed = _extract_json(raw)
     except (ValueError, json.JSONDecodeError) as exc:
-        print(f"[auditor] unparseable response for {source}: {exc}")
+        logs.emit(
+            "model_response_unparseable",
+            level="warning",
+            endpoint="audit",
+            detail=f"{type(exc).__name__}: {exc}",
+            source=source,
+        )
         parsed = {}
 
     findings = normalize_findings(
@@ -524,7 +542,12 @@ def generate_brief(
     try:
         parsed = _extract_json(raw)
     except (ValueError, json.JSONDecodeError) as exc:
-        print(f"[auditor] unparseable brief response: {exc}")
+        logs.emit(
+            "model_response_unparseable",
+            level="warning",
+            endpoint="brief",
+            detail=f"{type(exc).__name__}: {exc}",
+        )
         parsed = {}
     return normalize_brief(
         parsed if isinstance(parsed, dict) else {},

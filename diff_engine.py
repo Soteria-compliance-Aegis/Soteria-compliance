@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import logs
 from auditor import _chat, _extract_json, estimate_tokens, quote_in_document, shared_budget
 from brief import MISSING_FROM_POLICY
 from rules import REGULATIONS, REMEDIATION_CONTRACT, normalize_remediation
@@ -459,7 +460,12 @@ def generate_diff(
     try:
         parsed = _extract_json(raw)
     except (ValueError, json.JSONDecodeError) as exc:
-        print(f"[diff_engine] unparseable response: {exc}")
+        logs.emit(
+            "model_response_unparseable",
+            level="warning",
+            endpoint="diff",
+            detail=f"{type(exc).__name__}: {exc}",
+        )
         parsed = {}
 
     return normalize_diff(

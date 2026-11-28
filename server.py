@@ -18,28 +18,45 @@ import io
 import json
 import os
 import re
+import secrets
 import sqlite3
 import threading
+import time
+import traceback
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import artifacts
 import auditor
 import console
+import db
 import diff_engine
 import fetcher
+import guard
+import logs
 import monitoring
 import redteam
 import reporter
+import tenancy
 from rules import NA_STATUS, OPEN_STATUSES, REGULATIONS
 from scraper import DEFAULT_MAX_CHARS, Section, format_sections_report, kind_for_path
 
@@ -53,9 +70,61 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MIN_DOCUMENT_CHARS = 100
 FILE_TYPES = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".md": "md"}
 
+# --------------------------------------------------------------------------- #
+# Authentication and tenancy
+# --------------------------------------------------------------------------- #
+
+def is_prod() -> bool:
+    """Read the environment at call time so a misconfigured deploy fails loudly."""
+    return ((os.getenv("AEGIS_ENV") or "dev").strip().lower() or "dev") == "prod"
+
+
+IS_PROD = is_prod()
+
+# ``/api/health`` stays open so container and n8n probes work without a key.
+# The docs routes stay open in development, where the schema is a feature; they
+# are disabled outright in prod.
+_OPEN_PATHS = frozenset({"/api/health"})
+_OPEN_PREFIXES = ("/api/docs", "/api/redoc", "/api/openapi")
+
+
+def api_keys() -> list[str]:
+    """Every accepted key; comma-separated keys give each client its own tenant."""
+    return [key.strip() for key in os.getenv("AEGIS_API_KEY", "").split(",") if key.strip()]
+
+
+def _check_startup_secrets() -> None:
+    prod = is_prod()
+    if prod and not api_keys():
+        raise RuntimeError(
+            "AEGIS_API_KEY must be set when AEGIS_ENV=prod; refusing to start an unauthenticated API."
+        )
+    if not prod and not api_keys():
+        logs.emit(
+            "startup_warning",
+            level="warning",
+            tenant_id=tenancy.LOCAL_TENANT,
+            endpoint="startup",
+            status_code=200,
+            detail=(
+                "AEGIS_API_KEY is not set. Every request is served as the "
+                "'local-dev' tenant and the API is unauthenticated. Set "
+                "AEGIS_API_KEY (and AEGIS_ENV=prod) before exposing this server."
+            ),
+        )
+
+
+def _presented_token(request: Request) -> str:
+    """The bearer token, falling back to ``X-API-Key``."""
+    header = request.headers.get("authorization") or ""
+    if header.lower().startswith("bearer "):
+        return header[len("bearer ") :].strip()
+    return (request.headers.get("x-api-key") or "").strip()
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS briefs (
     id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL DEFAULT 'local-dev',
     company TEXT NOT NULL,
     url TEXT NOT NULL,
     created_at TEXT NOT NULL,
@@ -64,6 +133,7 @@ CREATE TABLE IF NOT EXISTS briefs (
 
 CREATE TABLE IF NOT EXISTS url_snapshots (
     id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL DEFAULT 'local-dev',
     kind TEXT NOT NULL,
     url TEXT NOT NULL,
     final_url TEXT NOT NULL,
@@ -77,6 +147,7 @@ CREATE TABLE IF NOT EXISTS url_snapshots (
 
 CREATE TABLE IF NOT EXISTS diffs (
     id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL DEFAULT 'local-dev',
     company TEXT NOT NULL,
     created_at TEXT NOT NULL,
     payload TEXT NOT NULL
@@ -84,6 +155,7 @@ CREATE TABLE IF NOT EXISTS diffs (
 
 CREATE TABLE IF NOT EXISTS redteam_runs (
     id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL DEFAULT 'local-dev',
     company TEXT NOT NULL,
     mode TEXT NOT NULL,
     target TEXT NOT NULL,
@@ -103,6 +175,7 @@ CREATE TABLE IF NOT EXISTS redteam_results (
 
 CREATE TABLE IF NOT EXISTS artifacts (
     id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL DEFAULT 'local-dev',
     kind TEXT NOT NULL,
     company TEXT NOT NULL,
     created_at TEXT NOT NULL,
@@ -111,6 +184,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
 
 CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL DEFAULT 'local-dev',
     name TEXT NOT NULL,
     file_type TEXT NOT NULL,
     size_bytes INTEGER NOT NULL,
@@ -135,21 +209,38 @@ CREATE TABLE IF NOT EXISTS settings (
 _lock = threading.Lock()
 _conn: sqlite3.Connection | None = None
 
+_TENANT_TABLES = ("documents", "briefs", "diffs", "redteam_runs", "artifacts", "url_snapshots")
+
 
 def _db() -> sqlite3.Connection:
-    """One connection for the process, guarded by ``_lock``."""
+    """One WAL connection for the process, guarded by ``_lock``.
+
+    ``db.connect`` applies WAL, ``busy_timeout=5000`` and ``synchronous=NORMAL``
+    so a commit waits for a concurrent writer (another process, or a sweep in
+    a background thread) instead of failing with "database is locked".
+    """
     global _conn
     if _conn is None:
-        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-        _conn.row_factory = sqlite3.Row
-        _conn.execute("PRAGMA journal_mode=WAL")
+        _conn = db.connect(DB_PATH)
         _conn.executescript(_SCHEMA)
         # Databases created before clause selection existed gain the column
         # here; old rows keep NULL and the UI simply omits the indicator.
         columns = {row[1] for row in _conn.execute("PRAGMA table_info(documents)")}
         if "clause_report" not in columns:
             _conn.execute("ALTER TABLE documents ADD COLUMN clause_report TEXT")
+        # Databases created before tenancy existed gain the column here. The
+        # default keeps every earlier row visible to the local development
+        # tenant instead of orphaning it.
+        for table in _TENANT_TABLES:
+            existing = {row[1] for row in _conn.execute(f"PRAGMA table_info({table})")}
+            if "tenant_id" not in existing:
+                _conn.execute(
+                    f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT NOT NULL"
+                    " DEFAULT 'local-dev'"
+                )
+            _conn.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_tenant ON {table} (tenant_id)"
+            )
         _conn.commit()
     return _conn
 
@@ -171,24 +262,34 @@ def _safe_stem(name: str) -> str:
     return (stem or "report")[:80]
 
 
-def _row(document_id: str) -> sqlite3.Row | None:
+def _row(document_id: str, tenant: str | None = None) -> sqlite3.Row | None:
     with _lock:
-        return _db().execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
+        return _db().execute(
+            "SELECT * FROM documents WHERE id = ? AND tenant_id = ?",
+            (document_id, tenant or tenancy.current_tenant()),
+        ).fetchone()
 
 
 def _rows() -> list[sqlite3.Row]:
     with _lock:
-        return list(_db().execute("SELECT * FROM documents ORDER BY created_at DESC").fetchall())
+        return list(
+            _db()
+            .execute(
+                "SELECT * FROM documents WHERE tenant_id = ? ORDER BY created_at DESC",
+                (tenancy.current_tenant(),),
+            )
+            .fetchall()
+        )
 
 
-def _update(document_id: str, **fields: Any) -> None:
+def _update(document_id: str, *, tenant: str | None = None, **fields: Any) -> None:
     if not fields:
         return
     assignments = ", ".join(f"{key} = ?" for key in fields)
     with _lock:
         _db().execute(
-            f"UPDATE documents SET {assignments} WHERE id = ?",
-            (*fields.values(), document_id),
+            f"UPDATE documents SET {assignments} WHERE id = ? AND tenant_id = ?",
+            (*fields.values(), document_id, tenant or tenancy.current_tenant()),
         )
         _db().commit()
 
@@ -352,32 +453,278 @@ def _document_text(name: str, text: str) -> tuple[str, dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 
 
-def _run_audit(document_id: str, document_text: str, source: str) -> None:
-    """Grade one document; never raises into the background task."""
-    _update(document_id, status="auditing", error=None)
-    try:
-        findings = auditor.audit_document(document_text, source=source)
-    except Exception as exc:  # noqa: BLE001 - the failure belongs in the row
-        _update(document_id, status="error", error=f"{type(exc).__name__}: {exc}")
-        return
-    _update(
-        document_id,
-        status="ready",
-        findings=json.dumps(findings),
-        audited_at=_now(),
-        error=None,
-    )
+def _run_audit(
+    document_id: str, document_text: str, source: str, tenant: str | None = None
+) -> None:
+    """Grade one document; never raises into the background task.
+
+    The tenant is passed explicitly because background work runs outside the
+    request that queued it. It is also installed in the context for the whole
+    run, so any helper that falls back to ``current_tenant()`` still writes to
+    the right tenant and cannot inherit one from the thread that queued it.
+    """
+    with tenancy.tenant_scope(tenant or tenancy.LOCAL_TENANT):
+        _update(document_id, tenant=tenant, status="auditing", error=None)
+        try:
+            findings = auditor.audit_document(document_text, source=source)
+        except Exception as exc:  # noqa: BLE001 - the failure belongs in the row
+            _update(document_id, tenant=tenant, status="error", error=f"{type(exc).__name__}: {exc}")
+            return
+        _update(
+            document_id,
+            tenant=tenant,
+            status="ready",
+            findings=json.dumps(findings),
+            audited_at=_now(),
+            error=None,
+        )
 
 
 # --------------------------------------------------------------------------- #
 # API
 # --------------------------------------------------------------------------- #
 
-app = FastAPI(title="Aegis", docs_url="/api/docs", openapi_url="/api/openapi.json")
+_check_startup_secrets()
+
+app = FastAPI(
+    title="Aegis",
+    docs_url=None if IS_PROD else "/api/docs",
+    redoc_url=None,
+    openapi_url=None if IS_PROD else "/api/openapi.json",
+)
 
 
-@app.get("/api/health")
-def health() -> dict[str, Any]:
+@app.middleware("http")
+async def authenticate(request: Request, call_next):
+    """Require a bearer key on every API route except the health probe.
+
+    The key also selects the tenant: the hash of the matched key is written on
+    every row this request creates and required by every read it makes, so a
+    key can never see another key's documents, targets or snapshots.
+    """
+    path = request.url.path
+    if not path.startswith("/api/") or path in _OPEN_PATHS or path.startswith(_OPEN_PREFIXES):
+        return await call_next(request)
+
+    keys = api_keys()
+    token = _presented_token(request)
+    matched = next((key for key in keys if token and secrets.compare_digest(token, key)), "")
+
+    if keys and not matched:
+        logs.security(
+            "auth_rejected",
+            endpoint=path,
+            status_code=401,
+            reason="missing_token" if not token else "invalid_token",
+            method=request.method,
+            client=_client_address(request),
+        )
+        return JSONResponse(
+            status_code=401,
+            content={
+                "detail": "Authentication required: send Authorization: Bearer <key>.",
+                "error": {"code": "unauthorized", "status": 401},
+            },
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # An unset key is only reachable in dev; prod refused to start above.
+    tenant = tenancy.tenant_for_key(matched) if matched else tenancy.LOCAL_TENANT
+    request.state.tenant_id = tenant
+    handle = tenancy.set_tenant(tenant)
+    try:
+        return await call_next(request)
+    finally:
+        tenancy.reset_tenant(handle)
+
+
+def _client_address(request: Request) -> str | None:
+    """The peer address for logs; never trust a forwarded header for decisions."""
+    return request.client.host if request.client else None
+
+
+_ERROR_CODES: dict[int, str] = {
+    400: "invalid_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    413: "payload_too_large",
+    415: "unsupported_media_type",
+    422: "invalid_input",
+    429: "rate_limited",
+    500: "internal_error",
+    502: "upstream_error",
+    503: "unavailable",
+}
+
+
+def _error_code(status: int) -> str:
+    return _ERROR_CODES.get(status, "http_error")
+
+
+def _request_id(request: Request) -> str:
+    return getattr(request.state, "request_id", "") or uuid.uuid4().hex[:12]
+
+
+def _upstream_failure(action: str, exc: Exception, endpoint: str) -> HTTPException:
+    """A 502 that logs the cause and keeps internal error text out of prod.
+
+    Development still sees the exception type and message, which is what makes a
+    failed model call debuggable locally. Production gets one actionable
+    sentence; the type, message and traceback go to the JSON log instead.
+    """
+    logs.emit(
+        "upstream_failure",
+        level="error",
+        tenant_id=tenancy.current_tenant(),
+        endpoint=endpoint,
+        status_code=502,
+        error_type=type(exc).__name__,
+        detail=str(exc)[:500],
+        trace=traceback.format_exc(),
+    )
+    if is_prod():
+        return HTTPException(
+            502,
+            f"{action} failed: the upstream model or service returned an error. "
+            "Retry shortly, or check the server logs with this request's id.",
+        )
+    return HTTPException(502, f"{action} failed: {type(exc).__name__}: {exc}")
+
+
+def _error_body(request: Request, status: int, detail: Any) -> dict[str, Any]:
+    """One shape for every failure: ``detail`` plus a stable machine code."""
+    return {
+        "detail": detail,
+        "error": {
+            "code": _error_code(status),
+            "status": status,
+            "requestId": _request_id(request),
+        },
+    }
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    """Access-log every API request as one JSON line, including refusals.
+
+    Registered after ``authenticate`` so it is the outermost middleware: it
+    sees the final status of a request that authentication rejected, and it
+    sets the request id every error payload and log line carries.
+    """
+    request_id = uuid.uuid4().hex[:12]
+    request.state.request_id = request_id
+    started = time.perf_counter()
+    path = request.url.path
+    try:
+        response = await call_next(request)
+    except Exception:
+        if path.startswith("/api/"):
+            logs.request(
+                endpoint=path,
+                method=request.method,
+                status_code=500,
+                tenant_id=getattr(request.state, "tenant_id", None) or tenancy.LOCAL_TENANT,
+                duration_ms=(time.perf_counter() - started) * 1000,
+                client=_client_address(request),
+                request_id=request_id,
+            )
+        raise
+
+    if path.startswith("/api/") or response.status_code >= 400:
+        tenant = getattr(request.state, "tenant_id", None)
+        if tenant is None:
+            tenant = "anonymous" if response.status_code == 401 else tenancy.LOCAL_TENANT
+        logs.request(
+            endpoint=path,
+            method=request.method,
+            status_code=response.status_code,
+            tenant_id=tenant,
+            duration_ms=(time.perf_counter() - started) * 1000,
+            client=_client_address(request),
+            request_id=request_id,
+        )
+    response.headers["X-Request-ID"] = request_id
+    return response
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> JSONResponse:
+    """Keep FastAPI's intentional messages, in the shared error envelope."""
+    detail = exc.detail if isinstance(exc.detail, str) else json.dumps(exc.detail)
+    if exc.status_code in (403, 429):
+        logs.security(
+            "request_refused",
+            endpoint=request.url.path,
+            status_code=exc.status_code,
+            tenant_id=getattr(request.state, "tenant_id", None),
+            method=request.method,
+            detail=detail,
+        )
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=_error_body(request, exc.status_code, exc.detail),
+        headers=getattr(exc, "headers", None),
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """A 422 lists the offending fields instead of a bare framework traceback."""
+    issues = [
+        {
+            "loc": [str(part) for part in error.get("loc", [])],
+            "msg": str(error.get("msg", "")),
+            "type": str(error.get("type", "")),
+        }
+        for error in exc.errors()[:10]
+    ]
+    logs.emit(
+        "request_validation_failed",
+        level="warning",
+        tenant_id=getattr(request.state, "tenant_id", None) or tenancy.LOCAL_TENANT,
+        endpoint=request.url.path,
+        status_code=422,
+        issues=issues,
+    )
+    return JSONResponse(status_code=422, content=_error_body(request, 422, issues))
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Log the traceback, return a clean 500.
+
+    Prod never sends an exception message or stack to the client: the request
+    id is the only thing they need to quote to support. Development keeps the
+    exception type and message so the console is still useful.
+    """
+    request_id = _request_id(request)
+    logs.emit(
+        "unhandled_exception",
+        level="error",
+        tenant_id=getattr(request.state, "tenant_id", None) or tenancy.LOCAL_TENANT,
+        endpoint=request.url.path,
+        status_code=500,
+        request_id=request_id,
+        error_type=type(exc).__name__,
+        detail=str(exc)[:500],
+        trace=traceback.format_exc(),
+    )
+    message = (
+        f"Internal server error. Reference {request_id}."
+        if is_prod()
+        else f"{type(exc).__name__}: {exc}"
+    )
+    return JSONResponse(status_code=500, content=_error_body(request, 500, message))
+
+
+def _health_payload() -> dict[str, Any]:
     return {
         "ok": True,
         "model": auditor.active_models()["deep"],
@@ -401,6 +748,18 @@ def health() -> dict[str, Any]:
             "maxProbeResponseBytes": redteam.MAX_RESPONSE_BYTES,
         },
     }
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    """Unauthenticated probe: no model, budget or key detail in prod."""
+    return {"ok": True} if is_prod() else _health_payload()
+
+
+@app.get("/api/config")
+def config() -> dict[str, Any]:
+    """The catalogue the workspace needs; authenticated in every environment."""
+    return _health_payload()
 
 
 # --------------------------------------------------------------------------- #
@@ -434,7 +793,12 @@ def _restore_models() -> None:
     try:
         saved = _model_settings()
     except sqlite3.Error as exc:  # a locked or unreadable file must not stop the API
-        print(f"[server] could not read the saved model choice: {exc}")
+        logs.emit(
+            "model_settings_unreadable",
+            level="warning",
+            endpoint="startup",
+            detail=f"{type(exc).__name__}: {exc}",
+        )
         return
     auditor.configure_models(deep=saved["deep"], fast=saved["fast"])
 
@@ -443,7 +807,10 @@ def _table_stats(table: str) -> dict[str, Any]:
     if table not in console.TABLE_NAMES:
         raise ValueError(f"Unknown console table {table!r}")
     with _lock:
-        row = _db().execute(f"SELECT COUNT(*) AS records, MAX(created_at) AS latest FROM {table}").fetchone()
+        row = _db().execute(
+            f"SELECT COUNT(*) AS records, MAX(created_at) AS latest FROM {table} WHERE tenant_id = ?",
+            (tenancy.current_tenant(),),
+        ).fetchone()
     return {"count": row["records"], "latest": row["latest"]}
 
 
@@ -458,9 +825,12 @@ def _activity(limit: int = 12) -> list[dict[str, Any]]:
         return parsed if isinstance(parsed, dict) else {}
 
     items: list[dict[str, Any]] = []
+    scope = tenancy.current_tenant()
     with _lock:
         db = _db()
-        for row in db.execute("SELECT id, name, status, created_at FROM documents").fetchall():
+        for row in db.execute(
+            "SELECT id, name, status, created_at FROM documents WHERE tenant_id = ?", (scope,)
+        ).fetchall():
             items.append(
                 {
                     "id": row["id"],
@@ -471,7 +841,9 @@ def _activity(limit: int = 12) -> list[dict[str, Any]]:
                     "href": f"/documents/{row['id']}",
                 }
             )
-        for row in db.execute("SELECT id, company, created_at, payload FROM briefs").fetchall():
+        for row in db.execute(
+            "SELECT id, company, created_at, payload FROM briefs WHERE tenant_id = ?", (scope,)
+        ).fetchall():
             gaps = stored(row["payload"]).get("gaps") or []
             items.append(
                 {
@@ -483,7 +855,9 @@ def _activity(limit: int = 12) -> list[dict[str, Any]]:
                     "href": f"/brief/{row['id']}",
                 }
             )
-        for row in db.execute("SELECT id, company, created_at, payload FROM diffs").fetchall():
+        for row in db.execute(
+            "SELECT id, company, created_at, payload FROM diffs WHERE tenant_id = ?", (scope,)
+        ).fetchall():
             counts = stored(row["payload"]).get("counts") or {}
             items.append(
                 {
@@ -495,7 +869,10 @@ def _activity(limit: int = 12) -> list[dict[str, Any]]:
                     "href": f"/diff/{row['id']}",
                 }
             )
-        for row in db.execute("SELECT id, company, mode, created_at, payload FROM redteam_runs").fetchall():
+        for row in db.execute(
+            "SELECT id, company, mode, created_at, payload FROM redteam_runs WHERE tenant_id = ?",
+            (scope,),
+        ).fetchall():
             counts = stored(row["payload"]).get("counts") or {}
             items.append(
                 {
@@ -507,7 +884,10 @@ def _activity(limit: int = 12) -> list[dict[str, Any]]:
                     "href": f"/redteam/{row['id']}",
                 }
             )
-        for row in db.execute("SELECT id, company, kind, created_at, payload FROM artifacts").fetchall():
+        for row in db.execute(
+            "SELECT id, company, kind, created_at, payload FROM artifacts WHERE tenant_id = ?",
+            (scope,),
+        ).fetchall():
             items.append(
                 {
                     "id": row["id"],
@@ -558,7 +938,18 @@ def console_overview() -> dict[str, Any]:
 
 @app.put("/api/console/models")
 def update_models(payload: dict[str, Any]) -> dict[str, Any]:
-    """Switch the model every later engine call routes to, and remember it."""
+    """Switch the model every later engine call routes to, and remember it.
+
+    Routing is process-wide (it is what the shared token budget is sized
+    against), so in a multi-tenant production deployment it is not a per-client
+    setting: one tenant must not be able to re-route every other tenant's calls.
+    """
+    if is_prod() and len(api_keys()) > 1:
+        raise HTTPException(
+            403,
+            "Model routing is shared by every tenant in this deployment. "
+            "Change the models on the server host, or deploy one tenant per instance.",
+        )
     current = _model_settings()
     try:
         # A missing channel keeps its current model; an empty one is a client bug.
@@ -613,10 +1004,11 @@ async def upload_document(background: BackgroundTasks, file: UploadFile = File(.
     source = f"{name} (upload)"
     with _lock:
         _db().execute(
-            "INSERT INTO documents (id, name, file_type, size_bytes, chars, created_at, status, source, text, clause_report)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO documents (id, tenant_id, name, file_type, size_bytes, chars, created_at, status, source, text, clause_report)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 document_id,
+                tenancy.current_tenant(),
                 name,
                 FILE_TYPES[Path(name).suffix.lower()],
                 len(data),
@@ -630,7 +1022,9 @@ async def upload_document(background: BackgroundTasks, file: UploadFile = File(.
         )
         _db().commit()
 
-    background.add_task(_run_audit, document_id, document_text, source)
+    background.add_task(
+        _run_audit, document_id, document_text, source, tenancy.current_tenant()
+    )
     row = _row(document_id)
     assert row is not None
     return _summary(row)
@@ -652,13 +1046,15 @@ def reaudit(document_id: str, background: BackgroundTasks) -> dict[str, Any]:
     if row["status"] == "auditing":
         raise HTTPException(409, "This document is already being audited.")
     _update(document_id, status="queued", error=None)
-    background.add_task(_run_audit, document_id, row["text"], row["source"])
+    background.add_task(
+        _run_audit, document_id, row["text"], row["source"], tenancy.current_tenant()
+    )
     fresh = _row(document_id)
     assert fresh is not None
     return _summary(fresh)
 
 
-@app.post("/api/brief", status_code=201)
+@app.post("/api/brief", status_code=201, dependencies=[Depends(guard.guard("brief"))])
 def create_brief(payload: dict[str, Any]) -> dict[str, Any]:
     """Compare homepage copy with the privacy policy into a 1-page brief."""
     company = str(payload.get("company") or "").strip()
@@ -676,7 +1072,7 @@ def create_brief(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         brief = auditor.generate_brief(company, url, homepage, privacy)
     except Exception as exc:  # noqa: BLE001 - the UI shows one clean message
-        raise HTTPException(502, f"The mini-audit failed: {type(exc).__name__}: {exc}") from exc
+        raise _upstream_failure("The mini-audit", exc, "/api/brief") from exc
 
     brief_id = uuid.uuid4().hex[:12]
     created_at = _now()
@@ -684,8 +1080,9 @@ def create_brief(payload: dict[str, Any]) -> dict[str, Any]:
     brief["createdAt"] = created_at
     with _lock:
         _db().execute(
-            "INSERT INTO briefs (id, company, url, created_at, payload) VALUES (?, ?, ?, ?, ?)",
-            (brief_id, company, url, created_at, json.dumps(brief)),
+            "INSERT INTO briefs (id, tenant_id, company, url, created_at, payload)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (brief_id, tenancy.current_tenant(), company, url, created_at, json.dumps(brief)),
         )
         _db().commit()
     return brief
@@ -694,7 +1091,10 @@ def create_brief(payload: dict[str, Any]) -> dict[str, Any]:
 @app.get("/api/briefs/{brief_id}")
 def get_brief(brief_id: str) -> dict[str, Any]:
     with _lock:
-        row = _db().execute("SELECT payload FROM briefs WHERE id = ?", (brief_id,)).fetchone()
+        row = _db().execute(
+            "SELECT payload FROM briefs WHERE id = ? AND tenant_id = ?",
+            (brief_id, tenancy.current_tenant()),
+        ).fetchone()
     if row is None:
         raise HTTPException(404, "No such mini-audit.")
     payload = json.loads(row["payload"])
@@ -711,7 +1111,10 @@ def _snapshot(snapshot_id: str, kind: str) -> sqlite3.Row | None:
     if not snapshot_id:
         return None
     with _lock:
-        row = _db().execute("SELECT * FROM url_snapshots WHERE id = ?", (snapshot_id,)).fetchone()
+        row = _db().execute(
+            "SELECT * FROM url_snapshots WHERE id = ? AND tenant_id = ?",
+            (snapshot_id, tenancy.current_tenant()),
+        ).fetchone()
     if row is None:
         raise HTTPException(404, f"The saved {kind} snapshot no longer exists. Fetch or paste it again.")
     return row
@@ -724,7 +1127,10 @@ def _stored_payload(table: str, row_id: str) -> dict[str, Any] | None:
     if table not in ("diffs", "redteam_runs", "artifacts", "briefs"):
         raise ValueError(f"Unsupported table {table!r}")
     with _lock:
-        row = _db().execute(f"SELECT payload FROM {table} WHERE id = ?", (row_id,)).fetchone()
+        row = _db().execute(
+            f"SELECT payload FROM {table} WHERE id = ? AND tenant_id = ?",
+            (row_id, tenancy.current_tenant()),
+        ).fetchone()
     if row is None:
         raise HTTPException(404, f"No such {table[:-1].replace('_', ' ')}.")
     try:
@@ -733,7 +1139,7 @@ def _stored_payload(table: str, row_id: str) -> dict[str, Any] | None:
         return None
 
 
-@app.post("/api/fetch")
+@app.post("/api/fetch", dependencies=[Depends(guard.guard("fetch"))])
 def fetch_sources(payload: dict[str, Any]) -> dict[str, Any]:
     """Fetch up to three public pages and return cleaned text for the audit.
 
@@ -746,15 +1152,28 @@ def fetch_sources(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(400, "Enter at least one URL to fetch.")
 
     snapshots, errors = fetcher.fetch_many(targets)
+    for failure in errors:
+        # A blocked host is an SSRF attempt, not a typo; keep it in the audit log.
+        if failure.get("code") == "blocked_host":
+            logs.security(
+                "fetch_blocked",
+                endpoint="/api/fetch",
+                status_code=400,
+                tenant_id=tenancy.current_tenant(),
+                reason=failure.get("error"),
+                url=failure.get("url"),
+                kind=failure.get("kind"),
+            )
     saved: list[dict[str, Any]] = []
     for snapshot in snapshots:
         snapshot_id = uuid.uuid4().hex[:12]
         with _lock:
             _db().execute(
-                "INSERT INTO url_snapshots (id, kind, url, final_url, title, status, chars, truncated, created_at, text)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO url_snapshots (id, tenant_id, kind, url, final_url, title, status, chars, truncated, created_at, text)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     snapshot_id,
+                    tenancy.current_tenant(),
                     snapshot.kind,
                     snapshot.url,
                     snapshot.final_url,
@@ -781,7 +1200,7 @@ def fetch_sources(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@app.post("/api/diffs", status_code=201)
+@app.post("/api/diffs", status_code=201, dependencies=[Depends(guard.guard("diff"))])
 def create_diff(payload: dict[str, Any]) -> dict[str, Any]:
     """Compare public claims with the privacy policy into a severity-rated diff."""
     company = str(payload.get("company") or "").strip()
@@ -817,15 +1236,16 @@ def create_diff(payload: dict[str, Any]) -> dict[str, Any]:
             policy_source=policy_source,
         )
     except Exception as exc:  # noqa: BLE001 - one clean message for the UI
-        raise HTTPException(502, f"The footprint audit failed: {type(exc).__name__}: {exc}") from exc
+        raise _upstream_failure("The footprint audit", exc, "/api/diffs") from exc
 
     diff_id = uuid.uuid4().hex[:12]
     result["id"] = diff_id
     result["createdAt"] = _now()
     with _lock:
         _db().execute(
-            "INSERT INTO diffs (id, company, created_at, payload) VALUES (?, ?, ?, ?)",
-            (diff_id, company, result["createdAt"], json.dumps(result)),
+            "INSERT INTO diffs (id, tenant_id, company, created_at, payload)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (diff_id, tenancy.current_tenant(), company, result["createdAt"], json.dumps(result)),
         )
         _db().commit()
     return result
@@ -834,7 +1254,11 @@ def create_diff(payload: dict[str, Any]) -> dict[str, Any]:
 @app.get("/api/diffs")
 def list_diffs() -> dict[str, Any]:
     with _lock:
-        rows = _db().execute("SELECT id, company, created_at, payload FROM diffs ORDER BY created_at DESC").fetchall()
+        rows = _db().execute(
+            "SELECT id, company, created_at, payload FROM diffs WHERE tenant_id = ?"
+            " ORDER BY created_at DESC",
+            (tenancy.current_tenant(),),
+        ).fetchall()
     items = []
     for row in rows:
         try:
@@ -883,7 +1307,7 @@ def _redteam_summary(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-@app.post("/api/redteam", status_code=201)
+@app.post("/api/redteam", status_code=201, dependencies=[Depends(guard.guard("redteam"))])
 def create_redteam_run(payload: dict[str, Any]) -> dict[str, Any]:
     """Run the bounded probe suite against a live endpoint or a product spec."""
     company = str(payload.get("company") or "").strip()
@@ -911,7 +1335,7 @@ def create_redteam_run(payload: dict[str, Any]) -> dict[str, Any]:
     except redteam.TargetError as exc:
         raise HTTPException(502, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(502, f"The red-team run failed: {type(exc).__name__}: {exc}") from exc
+        raise _upstream_failure("The red-team run", exc, "/api/redteam") from exc
 
     run_id = uuid.uuid4().hex[:12]
     created_at = _now()
@@ -920,8 +1344,17 @@ def create_redteam_run(payload: dict[str, Any]) -> dict[str, Any]:
 
     with _lock:
         _db().execute(
-            "INSERT INTO redteam_runs (id, company, mode, target, created_at, payload) VALUES (?, ?, ?, ?, ?, ?)",
-            (run_id, company, mode, run["target"], created_at, json.dumps(run)),
+            "INSERT INTO redteam_runs (id, tenant_id, company, mode, target, created_at, payload)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                run_id,
+                tenancy.current_tenant(),
+                company,
+                mode,
+                run["target"],
+                created_at,
+                json.dumps(run),
+            ),
         )
         for result in run["results"]:
             _db().execute(
@@ -944,7 +1377,9 @@ def create_redteam_run(payload: dict[str, Any]) -> dict[str, Any]:
 def list_redteam_runs() -> dict[str, Any]:
     with _lock:
         rows = _db().execute(
-            "SELECT id, company, mode, target, created_at, payload FROM redteam_runs ORDER BY created_at DESC"
+            "SELECT id, company, mode, target, created_at, payload FROM redteam_runs"
+            " WHERE tenant_id = ? ORDER BY created_at DESC",
+            (tenancy.current_tenant(),),
         ).fetchall()
     return {"runs": [_redteam_summary(row) for row in rows]}
 
@@ -1028,7 +1463,7 @@ def create_artifact(payload: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(502, f"The draft could not be generated: {type(exc).__name__}: {exc}") from exc
+        raise _upstream_failure("The draft", exc, "/api/artifacts") from exc
 
     artifact_id = uuid.uuid4().hex[:12]
     sources = [
@@ -1043,8 +1478,16 @@ def create_artifact(payload: dict[str, Any]) -> dict[str, Any]:
     artifact["createdAt"] = _now()
     with _lock:
         _db().execute(
-            "INSERT INTO artifacts (id, kind, company, created_at, payload) VALUES (?, ?, ?, ?, ?)",
-            (artifact_id, kind, company, artifact["createdAt"], json.dumps(artifact)),
+            "INSERT INTO artifacts (id, tenant_id, kind, company, created_at, payload)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                artifact_id,
+                tenancy.current_tenant(),
+                kind,
+                company,
+                artifact["createdAt"],
+                json.dumps(artifact),
+            ),
         )
         _db().commit()
     return artifact
@@ -1053,7 +1496,11 @@ def create_artifact(payload: dict[str, Any]) -> dict[str, Any]:
 @app.get("/api/artifacts")
 def list_artifacts() -> dict[str, Any]:
     with _lock:
-        rows = _db().execute("SELECT id, kind, company, created_at, payload FROM artifacts ORDER BY created_at DESC").fetchall()
+        rows = _db().execute(
+            "SELECT id, kind, company, created_at, payload FROM artifacts WHERE tenant_id = ?"
+            " ORDER BY created_at DESC",
+            (tenancy.current_tenant(),),
+        ).fetchall()
     return {"artifacts": [_artifact_summary(row) for row in rows]}
 
 
@@ -1071,7 +1518,10 @@ def delete_document(document_id: str) -> None:
     if _row(document_id) is None:
         raise HTTPException(404, "No such document.")
     with _lock:
-        _db().execute("DELETE FROM documents WHERE id = ?", (document_id,))
+        _db().execute(
+            "DELETE FROM documents WHERE id = ? AND tenant_id = ?",
+            (document_id, tenancy.current_tenant()),
+        )
         _db().commit()
 
 
@@ -1103,20 +1553,25 @@ def download_report(document_id: str, kind: str = "full") -> PlainTextResponse:
 # --------------------------------------------------------------------------- #
 
 
-def _audit_monitored_page(text: str, source: str) -> tuple[list[dict[str, Any]], str]:
+def _audit_monitored_page(
+    text: str, source: str, tenant: str | None = None
+) -> tuple[list[dict[str, Any]], str]:
     """Grade a drifted page and keep it as a normal audited document.
 
     The saved row is what ``monitoring_snapshots.audit_doc_id`` points at, so a
-    drift alert opens the same five-part remediation view as an upload.
+    drift alert opens the same five-part remediation view as an upload. The
+    tenant is explicit because sweeps can run off the request path.
     """
     findings = auditor.audit_document(text, source=source)
     document_id = uuid.uuid4().hex[:12]
     with _lock:
         _db().execute(
-            "INSERT INTO documents (id, name, file_type, size_bytes, chars, created_at,"
-            " audited_at, status, source, text, findings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO documents (id, tenant_id, name, file_type, size_bytes, chars, created_at,"
+            " audited_at, status, source, text, findings)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 document_id,
+                tenant or tenancy.current_tenant(),
                 source[:120],
                 "url",
                 len(text.encode("utf-8")),
@@ -1156,8 +1611,21 @@ def create_monitoring_target(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(400, exc.message) from exc
 
     webhook = str(payload.get("alertWebhookUrl") or payload.get("alert_webhook_url") or "").strip()
-    if webhook and urlparse(webhook).scheme.lower() not in ("http", "https"):
-        raise HTTPException(400, "The alert webhook must be an http:// or https:// URL.")
+    if webhook:
+        # The server POSTs to this URL later, so it gets the same SSRF guard as
+        # any fetched page: public hosts only, no loopback or metadata IPs.
+        try:
+            webhook = fetcher.validate_public_url(webhook)
+        except fetcher.FetchError as exc:
+            logs.security(
+                "webhook_blocked",
+                endpoint="/api/monitoring/targets",
+                status_code=400,
+                tenant_id=tenancy.current_tenant(),
+                reason=exc.message,
+                code=exc.code,
+            )
+            raise HTTPException(400, f"The alert webhook is not allowed: {exc.message}") from exc
 
     try:
         return monitoring.create_target(
@@ -1194,25 +1662,52 @@ _sweep_jobs: dict[str, dict[str, Any]] = {}
 _sweep_jobs_lock = threading.Lock()
 
 
-def _execute_sweep_job(job_id: str) -> None:
-    """Run a full sweep in the background and store its digest."""
-    try:
-        digest = monitoring.sweep_all(audit=_audit_monitored_page)
-        with _sweep_jobs_lock:
-            _sweep_jobs[job_id] = {
-                "status": "completed",
-                "digest": digest,
-                "error": None,
-                "completedAt": _now(),
-            }
-    except Exception as exc:  # noqa: BLE001 - a failed sweep is reported, not raised
-        with _sweep_jobs_lock:
-            _sweep_jobs[job_id] = {
-                "status": "failed",
-                "digest": None,
-                "error": f"{type(exc).__name__}: {exc}",
-                "completedAt": _now(),
-            }
+def _record_sweep_job(job_id: str, tenant: str, **fields: Any) -> None:
+    """Create or update one job record; safe if the job was never registered."""
+    with _sweep_jobs_lock:
+        job = _sweep_jobs.setdefault(
+            job_id,
+            {"tenant": tenant, "status": "running", "digest": None, "error": None},
+        )
+        job.update(fields)
+
+
+def _execute_sweep_job(job_id: str, tenant: str) -> None:
+    """Run a full sweep in the background and store its digest.
+
+    The sweep thread enters the queued tenant's scope explicitly: FastAPI
+    background tasks and daemon threads do not carry the request's context, and
+    a sweep must never fall back to another tenant's rows.
+    """
+    with tenancy.tenant_scope(tenant):
+        try:
+            digest = monitoring.sweep_all(
+                audit=lambda text, source: _audit_monitored_page(text, source, tenant),
+                tenant_id=tenant,
+            )
+            _record_sweep_job(
+                job_id, tenant, status="completed", digest=digest, error=None, completedAt=_now()
+            )
+        except Exception as exc:  # noqa: BLE001 - a failed sweep is reported, not raised
+            logs.emit(
+                "sweep_job_failed",
+                level="error",
+                tenant_id=tenant,
+                endpoint="monitoring.sweep",
+                status_code=500,
+                job_id=job_id,
+                error_type=type(exc).__name__,
+                detail=str(exc)[:500],
+                trace=traceback.format_exc(),
+            )
+            message = (
+                "The sweep failed. Check the server logs with this job id."
+                if is_prod()
+                else f"{type(exc).__name__}: {exc}"
+            )
+            _record_sweep_job(
+                job_id, tenant, status="failed", digest=None, error=message, completedAt=_now()
+            )
 
 
 def sweep_all_monitoring_targets(
@@ -1227,28 +1722,44 @@ def sweep_all_monitoring_targets(
     inside Docker); poll ``GET /api/monitoring/sweep-all/{job_id}`` for the
     result.
     """
+    tenant = tenancy.current_tenant()
     if not async_mode:
-        return monitoring.sweep_all(audit=_audit_monitored_page)
+        return monitoring.sweep_all(
+            audit=lambda text, source: _audit_monitored_page(text, source, tenant),
+            tenant_id=tenant,
+        )
 
     job_id = uuid.uuid4().hex[:12]
     with _sweep_jobs_lock:
+        # The job store is small and in-process; drop the oldest finished jobs
+        # so a long-lived server does not accumulate digests forever.
+        if len(_sweep_jobs) >= 100:
+            for stale in [
+                key
+                for key, job in _sweep_jobs.items()
+                if job["status"] != "running"
+            ][:50]:
+                _sweep_jobs.pop(stale, None)
         _sweep_jobs[job_id] = {
+            "tenant": tenant,
             "status": "running",
             "digest": None,
             "error": None,
             "createdAt": _now(),
         }
     if background is not None:
-        background.add_task(_execute_sweep_job, job_id)
+        background.add_task(_execute_sweep_job, job_id, tenant)
     else:
-        threading.Thread(target=_execute_sweep_job, args=(job_id,), daemon=True).start()
+        threading.Thread(
+            target=_execute_sweep_job, args=(job_id, tenant), daemon=True
+        ).start()
     return JSONResponse(
         status_code=202,
         content={"jobId": job_id, "status": "accepted"},
     )
 
 
-@app.post("/api/monitoring/sweep-all")
+@app.post("/api/monitoring/sweep-all", dependencies=[Depends(guard.guard("sweep"))])
 def _sweep_all_route(
     background: BackgroundTasks = None,  # type: ignore[assignment]
     async_mode: bool = Query(False, alias="async"),
@@ -1261,12 +1772,18 @@ def _sweep_all_route(
 
 @app.get("/api/monitoring/sweep-all/{job_id}")
 def get_sweep_job(job_id: str) -> dict[str, Any]:
-    """Poll an asynchronous sweep started with ``?async=true``."""
+    """Poll an asynchronous sweep started with ``?async=true``.
+
+    A job id alone is not authorisation: the job belongs to the tenant that
+    queued it, and another tenant gets the same 404 as a bogus id.
+    """
     with _sweep_jobs_lock:
         job = _sweep_jobs.get(job_id)
+        if job is not None and job.get("tenant") != tenancy.current_tenant():
+            job = None
     if job is None:
         raise HTTPException(404, "No such sweep job.")
-    return {"jobId": job_id, **job}
+    return {**{key: value for key, value in job.items() if key != "tenant"}, "jobId": job_id}
 
 
 @app.get("/api/monitoring/history")
@@ -1304,11 +1821,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Aegis compliance workspace")
     # Deliberately not read from PORT: shells and tooling often set it for
     # unrelated reasons, and the docs (and the Vite proxy) expect 8000.
-    parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=int(os.getenv("AEGIS_PORT") or 8000))
+    # Loopback by default so a dev box is not reachable from the network. Pass
+    # ``--host 0.0.0.0`` (or AEGIS_HOST) inside Docker for host.docker.internal.
+    parser.add_argument("--host", default=os.getenv("AEGIS_HOST") or "127.0.0.1")
     args = parser.parse_args(argv)
     if not os.getenv("GROQ_API_KEY"):
-        print("[server] GROQ_API_KEY is missing; uploads will fail until it is in .env")
+        logs.emit(
+            "startup_warning",
+            level="warning",
+            endpoint="startup",
+            detail="GROQ_API_KEY is missing; uploads will fail until it is set.",
+        )
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 
