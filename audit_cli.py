@@ -584,6 +584,11 @@ def build_teaser(summary: dict) -> str:
     extras = [
         f"Pages read: {_clip(sources, 90)}.",
         "Every claim above cites your own published wording, not a guess.",
+        # A one-gap read that also has no quote can fall short of the word floor,
+        # so neutral scope statements pad it without inventing a finding.
+        "The scan checks pre-use notices, opt-out routes, bias-audit evidence and "
+        "claim substantiation.",
+        "Each item points at the page and wording a buyer's reviewer would open first.",
     ]
     while _words("\n".join([*parts, tail])) < TEASER_MIN_WORDS and extras:
         candidate = [*parts, extras[0]]

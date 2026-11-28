@@ -344,6 +344,29 @@ def test_teaser_is_a_paste_ready_120_to_150_words():
     assert "\u2014" not in teaser
 
 
+def test_teaser_reaches_the_word_floor_with_one_short_gap():
+    findings = auditor.normalize_findings(
+        [
+            {"regulation": "ccpa_admt", "status": "Pass", "severity": "Low", "remediation_note": "Keep it current."},
+            {"regulation": "colorado_sb26_189", "status": "Pass", "severity": "Low", "remediation_note": "Keep it current."},
+            {"regulation": "nyc_ll144", "status": NA_STATUS, "remediation_note": "No AEDT described."},
+            # One open gap with no quote is the shortest shape the teaser takes.
+            {"regulation": "texas_traiga", "status": "Warning", "severity": "Medium", "evidence_quote": "", "remediation_note": "No testing evidence."},
+        ]
+    )
+    summary = audit_cli.build_summary(
+        company="Brightline",
+        target="https://brightline.example/privacy",
+        sources=[],
+        document_chars=900,
+        findings=findings,
+        generated_at=NOW,
+    )
+    teaser = audit_cli.build_teaser(summary)
+    assert 120 <= len(teaser.split()) <= 150
+    assert "Texas TRAIGA" in teaser
+
+
 def test_teaser_names_the_top_gaps_and_quotes_the_prospect():
     teaser = audit_cli.build_teaser(_summary())
 

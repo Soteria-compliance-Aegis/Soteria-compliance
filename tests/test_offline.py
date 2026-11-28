@@ -965,6 +965,51 @@ def test_report_download_filename_is_header_safe():
     assert "p-licy" in header
 
 
+def test_dashboard_teaser_uses_the_cli_outreach_rules():
+    import server
+
+    row = {
+        "name": "acme-privacy.txt",
+        "source": "https://acme.com/privacy",
+        "chars": 4200,
+        "findings": json.dumps(FINDINGS),
+    }
+    teaser = server._teaser_text(row, FINDINGS)
+
+    assert 120 <= len(teaser.split()) <= 150
+    assert teaser.startswith("acme.com:")
+    assert "gaps a buyer will flag first:" in teaser
+    # A gap and the prospect's own wording, not a Markdown report.
+    assert "CA ADMT / CCPA" in teaser
+    assert "We use automated scoring to rank candidates." in teaser
+    assert "**" not in teaser and "###" not in teaser
+    assert "Recommended change" not in teaser
+    assert all(ord(char) < 128 for char in teaser)
+
+
+def test_report_download_teaser_is_a_plain_text_file():
+    import server
+
+    row = {
+        "name": "acme.txt",
+        "source": "https://acme.com",
+        "chars": 900,
+        "findings": json.dumps(FINDINGS),
+    }
+    patch = _MonkeyPatch()
+    try:
+        patch.setattr(server, "_row", lambda _id: row)
+        response = server.download_report("whatever", kind="teaser")
+    finally:
+        patch.undo()
+
+    assert response.headers["content-disposition"].endswith('-teaser.txt"')
+    assert response.media_type.startswith("text/plain")
+    body = response.body.decode("utf-8")
+    assert 120 <= len(body.split()) <= 150
+    assert "Recommended change" not in body
+
+
 def test_normalize_findings_attaches_the_five_part_remediation():
     findings = normalize_findings(
         [

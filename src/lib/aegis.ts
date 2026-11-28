@@ -561,7 +561,8 @@ export async function downloadReport(id: string, kind: 'full' | 'teaser', name: 
   const link = document.createElement('a')
   const stem = name.replace(/\.[^.]+$/, '') || 'report'
   link.href = url
-  link.download = `${stem}-${kind}.md`
+  // The teaser is plain text for pasting into an email; the full report is Markdown.
+  link.download = `${stem}-${kind}${kind === 'teaser' ? '.txt' : '.md'}`
   try {
     document.body.appendChild(link)
     link.click()

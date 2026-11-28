@@ -46,6 +46,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import artifacts
+import audit_cli
 import auditor
 import console
 import db
@@ -304,6 +305,29 @@ def _findings(row: sqlite3.Row) -> list[dict[str, str]]:
     return reporter.parse_findings(parsed)
 
 
+def _teaser_text(row: sqlite3.Row, findings: list[dict[str, Any]]) -> str:
+    """The cold-outreach teaser, built by the CLI's own renderer.
+
+    The dashboard download and ``audit_cli --teaser`` must read identically, so
+    this reuses ``build_summary``/``build_teaser`` rather than keeping a second
+    flavour of the same pitch in sync by hand.
+    """
+    source = row["source"] or row["name"]
+    company = (
+        audit_cli.company_from_url(source)
+        if source.startswith(("http://", "https://"))
+        else Path(row["name"]).stem[:60] or "Client"
+    )
+    summary = audit_cli.build_summary(
+        company=company,
+        target=source,
+        sources=[{"url": row["source"]}] if row["source"] else [],
+        document_chars=row["chars"] if "chars" in row.keys() else 0,
+        findings=findings,
+    )
+    return audit_cli.build_teaser(summary)
+
+
 def _counts(findings: list[dict[str, str]]) -> dict[str, int]:
     def count(status: str) -> int:
         return sum(1 for finding in findings if finding["status"] == status)
@@ -366,7 +390,7 @@ def _detail(row: sqlite3.Row) -> dict[str, Any]:
     if findings:
         payload["reports"] = {
             "full": reporter.render_full_report(findings, row["source"]),
-            "teaser": reporter.render_teaser_report(findings, row["source"]),
+            "teaser": _teaser_text(row, findings),
         }
     return payload
 
@@ -1535,16 +1559,19 @@ def download_report(document_id: str, kind: str = "full") -> PlainTextResponse:
         raise HTTPException(409, "Audit the document before downloading a report.")
     if kind not in ("full", "teaser"):
         raise HTTPException(400, "kind must be 'full' or 'teaser'.")
-    body = (
-        reporter.render_full_report(findings, row["source"])
-        if kind == "full"
-        else reporter.render_teaser_report(findings, row["source"])
-    )
     stem = _safe_stem(row["name"])
+    if kind == "teaser":
+        # Same text the CLI prints for prospecting: plain text, top two or three
+        # gaps, no remediation steps, downloadable as .txt.
+        return PlainTextResponse(
+            _teaser_text(row, findings),
+            media_type="text/plain; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{stem}-teaser.txt"'},
+        )
     return PlainTextResponse(
-        body,
+        reporter.render_full_report(findings, row["source"]),
         media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{stem}-{kind}.md"'},
+        headers={"Content-Disposition": f'attachment; filename="{stem}-full.md"'},
     )
 
 
