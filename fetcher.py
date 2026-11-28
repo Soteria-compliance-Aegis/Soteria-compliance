@@ -50,6 +50,10 @@ KIND_MAX_CHARS: dict[str, int] = {
     "privacy": 12_000,
 }
 
+# Public policy pages live on the default web ports; anything else is a probe
+# of a service on an otherwise-routable host, so it is refused.
+ALLOWED_PORTS: frozenset[int] = frozenset({80, 443})
+
 BLOCKED_HOST_SUFFIXES = (
     ".local",
     ".localhost",
@@ -175,6 +179,14 @@ def validate_public_url(raw: str) -> str:
         raise FetchError("URLs with embedded credentials are not accepted.", "invalid_url")
     hostname = parsed.hostname or ""
     assert_public_host(hostname)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise FetchError("That URL has an invalid port.", "invalid_url") from exc
+    if port is not None and port not in ALLOWED_PORTS:
+        raise FetchError(
+            "Only the standard web ports (80 and 443) can be fetched.", "blocked_port"
+        )
     return parsed._replace(scheme=parsed.scheme.lower()).geturl()
 
 

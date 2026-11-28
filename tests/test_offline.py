@@ -857,6 +857,26 @@ def test_public_url_validation_blocks_private_and_non_http_targets():
     assert fetcher.validate_public_url("https://example.com/privacy") == "https://example.com/privacy"
 
 
+def test_public_url_validation_refuses_non_web_ports():
+    import fetcher
+
+    # A globally routable host on an odd port still reaches a service that is not
+    # a public policy page, so only the default web ports are allowed.
+    for blocked in (
+        "https://1.1.1.1:8443/",
+        "https://1.1.1.1:22/",
+        "http://1.1.1.1:3306/",
+    ):
+        try:
+            fetcher.validate_public_url(blocked)
+        except fetcher.FetchError as exc:
+            assert exc.code == "blocked_port", blocked
+        else:
+            raise AssertionError(f"{blocked} must be blocked")
+
+    assert fetcher.validate_public_url("https://1.1.1.1:443/privacy") == "https://1.1.1.1:443/privacy"
+
+
 def test_ellipsis_clipped_quote_verifies_its_visible_words_only():
     real = (
         "We retain account data for as long as your account is active, then delete it "
