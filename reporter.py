@@ -1,10 +1,9 @@
-"""Markdown reports: the paid full report and a gated teaser.
+"""The paid full report in Markdown, plus the files the CLI writes.
 
 Statuses are kept in separate blocks so nothing reads as an alarm when it is
 not one: open gaps (Fail/Warning), clean passes, and out-of-scope items that
-were never graded against the company. The teaser shows at most the two most
-severe open findings with their verified evidence and locks the rest behind a
-count, so the full report stays the conversion hook.
+were never graded against the company. The teaser itself lives in
+``audit_cli.build_teaser`` so outreach, the API and the CLI share one renderer.
 """
 
 from __future__ import annotations
@@ -15,13 +14,8 @@ from pathlib import Path
 
 from rules import NA_STATUS, OPEN_STATUSES
 
-CONTACT_LINE = (
-    "For the complete list and full technical remediation report, "
-    "contact founder@aegis-compliance.ai"
-)
 FULL_REPORT_NAME = "full_report.md"
-TEASER_REPORT_NAME = "teaser_report.md"
-TEASER_MAX_FINDINGS = 2
+TEASER_REPORT_NAME = "teaser_report.txt"
 
 STATUS_RANK = {"Fail": 0, "Warning": 1, "Pass": 2, NA_STATUS: 3}
 SEVERITY_RANK = {"High": 0, "Medium": 1, "Low": 2, "None": 3}
@@ -186,64 +180,15 @@ def render_full_report(
     return "\n".join(parts).rstrip() + "\n"
 
 
-def render_teaser_report(
-    findings: list[dict],
-    source: str,
-    *,
-    generated_at: datetime | None = None,
-    contact: str = CONTACT_LINE,
-) -> str:
-    """Teaser: top 1-2 open findings, the rest locked behind a count."""
-    generated_at = generated_at or datetime.now(timezone.utc)
-    ranked = sorted(findings, key=_rank)
-    exposed = [f for f in ranked if f["status"] in OPEN_STATUSES][:TEASER_MAX_FINDINGS]
-    fails, warnings, out_of_scope = _counts(findings)
-    passing = sum(1 for f in findings if f["status"] == "Pass")
-    # Lock only real findings that were not shown: locking a pass or an
-    # out-of-scope item would read as withheld bad news.
-    hidden = max(0, fails + warnings - len(exposed))
-
-    parts = [
-        _header("AI Compliance Gap Analysis — Preview", source, generated_at),
-        f"**{fails + warnings} of {len(findings)} regulations** have open gaps.\n",
-        "## Top findings\n",
-    ]
-
-    if not exposed:
-        parts.append("No in-scope gaps were detected in the reviewed documents.\n")
-    for index, finding in enumerate(exposed, start=1):
-        icon = STATUS_ICON.get(finding["status"], "")
-        parts.append(
-            f"### {index}. {finding['regulation']} — {icon} {finding['status']} "
-            f"({finding['severity']} severity)\n"
-        )
-        parts.append(f"{_quote(finding['evidence_quote'])}\n")
-
-    also_reviewed = []
-    if passing:
-        also_reviewed.append(f"- ✅ {passing} in scope and passing")
-    if out_of_scope:
-        also_reviewed.append(f"- ➖ {out_of_scope} out of scope (not applicable to these documents)")
-    if also_reviewed:
-        parts.append("## Also reviewed\n")
-        parts.append("\n".join(also_reviewed) + "\n")
-
-    if hidden:
-        parts.append(f"> 🔒 {hidden} Additional Findings Locked\n")
-
-    parts.append("---\n")
-    parts.append(f"{contact}\n")
-    return "\n".join(parts).rstrip() + "\n"
-
-
 def write_reports(
     findings: list[dict],
     source: str,
+    teaser: str,
     *,
     out_dir: str | Path = "output",
     generated_at: datetime | None = None,
 ) -> tuple[Path, Path]:
-    """Write ``full_report.md`` and ``teaser_report.md``; return both paths."""
+    """Write ``full_report.md`` and the paste-ready ``teaser_report.txt``."""
     findings = parse_findings(findings)
     directory = Path(out_dir)
     directory.mkdir(parents=True, exist_ok=True)
@@ -255,7 +200,5 @@ def write_reports(
     full_path.write_text(
         render_full_report(findings, source, generated_at=generated_at), encoding="utf-8"
     )
-    teaser_path.write_text(
-        render_teaser_report(findings, source, generated_at=generated_at), encoding="utf-8"
-    )
+    teaser_path.write_text(teaser.rstrip() + "\n", encoding="utf-8")
     return full_path, teaser_path

@@ -590,3 +590,34 @@ def test_cli_scans_and_writes_both_exports(monkeypatch, tmp_path):
     assert any(name.startswith("audit_acme_") and name.endswith(".json") for name in exports)
     assert any(name.startswith("audit_acme_") and name.endswith(".html") for name in exports)
     assert all(name.startswith("audit_acme_") for name in exports)
+
+
+def test_teaser_does_not_praise_a_policy_where_nothing_applied():
+    # A generic privacy policy can grade every framework N/A. That is "unknown",
+    # not "all disclosures present", so outreach must not sound like a clean bill.
+    findings = auditor.normalize_findings(
+        [
+            {
+                "regulation": regulation_id,
+                "status": NA_STATUS,
+                "remediation_note": "No automated decision-making is described.",
+            }
+            for regulation_id in audit_cli.FRAMEWORK_ORDER
+        ]
+    )
+    summary = audit_cli.build_summary(
+        company="Acme",
+        target="https://acme.com/privacy",
+        sources=[{"kind": "privacy", "url": "https://acme.com/privacy"}],
+        document_chars=1_200,
+        findings=findings,
+        generated_at=NOW,
+    )
+    teaser = audit_cli.build_teaser(summary)
+
+    assert summary["readiness"]["score"] is None
+    assert 120 <= len(teaser.split()) <= 150
+    assert "ungraded" in teaser
+    assert "Nothing conclusive came back" in teaser
+    assert "read present" not in teaser
+    assert "No gaps stood out" not in teaser

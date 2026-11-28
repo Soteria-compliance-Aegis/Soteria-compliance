@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from pathlib import Path
+import asyncio
 import json
 import os
 import sys
@@ -290,26 +291,6 @@ def test_audit_document_falls_back_when_output_is_junk():
     assert all(finding["status"] == "Warning" for finding in findings)
 
 
-def test_teaser_exposes_top_findings_and_locks_the_rest():
-    teaser = reporter.render_teaser_report(FINDINGS, "https://acme.com", generated_at=NOW)
-    assert "100% unbiased" in teaser  # a High Fail quote is shown
-    assert len([line for line in teaser.splitlines() if line.startswith("### ")]) == 2
-    # Three open findings, two shown: only the unseen one is locked.
-    assert "🔒 1 Additional Findings Locked" in teaser
-    assert "Texas TRAIGA" not in teaser  # the third-ranked finding stays hidden
-    assert teaser.rstrip().splitlines()[-1] == reporter.CONTACT_LINE
-
-
-def test_teaser_locks_everything_when_only_passes() -> None:
-    passing = [dict(finding, status="Pass", severity="Low") for finding in FINDINGS]
-    teaser = reporter.render_teaser_report(passing, "https://acme.com", generated_at=NOW)
-    assert "No in-scope gaps were detected" in teaser
-    assert "✅ 4 in scope and passing" in teaser
-    # Nothing is being withheld, so no lock line: it would read as bad news.
-    assert "Additional Findings Locked" not in teaser
-    assert teaser.rstrip().splitlines()[-1] == reporter.CONTACT_LINE
-
-
 def test_full_report_lists_all_findings_with_evidence():
     full = reporter.render_full_report(FINDINGS, "https://acme.com", generated_at=NOW)
     for finding in FINDINGS:
@@ -318,15 +299,18 @@ def test_full_report_lists_all_findings_with_evidence():
     assert "Add a pre-use ADMT notice and an opt-out route." in full
 
 
-def test_write_reports_creates_both_files():
+def test_write_reports_creates_the_markdown_and_paste_ready_teaser():
+    teaser = "Acme: a paste-ready teaser body.\n"
     with tempfile.TemporaryDirectory() as temp_dir:
         full_path, teaser_path = reporter.write_reports(
-            FINDINGS, "https://acme.com", out_dir=temp_dir, generated_at=NOW
+            FINDINGS, "https://acme.com", teaser, out_dir=temp_dir, generated_at=NOW
         )
         assert full_path.name == "full_report.md"
-        assert teaser_path.name == "teaser_report.md"
+        # The teaser is plain text for a CRM field, not Markdown.
+        assert teaser_path.name == "teaser_report.txt"
         assert full_path.parent == teaser_path.parent == Path(temp_dir)
-        assert "AI Compliance Gap Analysis" in teaser_path.read_text(encoding="utf-8")
+        assert "AI Compliance Gap Analysis" in full_path.read_text(encoding="utf-8")
+        assert teaser_path.read_text(encoding="utf-8") == teaser
 
 
 def test_token_budget_rejects_oversized_request():
@@ -559,24 +543,6 @@ def test_full_report_separates_open_passes_and_out_of_scope():
     assert "not a finding against the company" in full
     assert "➖ **NYC Local Law 144** — N/A (Out of Scope)" in full
     assert "no problematic wording found" not in full  # the Fail has a real quote
-
-
-def test_teaser_never_exposes_out_of_scope_items():
-    mixed = [
-        {
-            "regulation": "NYC Local Law 144",
-            "status": NA_STATUS,
-            "severity": "None",
-            "evidence_quote": "",
-            "remediation_note": "Out of scope for a consumer privacy notice.",
-        },
-        FINDINGS[1],  # Warning
-    ]
-    teaser = reporter.render_teaser_report(mixed, "https://acme.com", generated_at=NOW)
-    assert "**1 of 2 regulations** have open gaps." in teaser
-    assert "➖ 1 out of scope" in teaser
-    assert "### 1. Texas TRAIGA" in teaser
-    assert teaser.count("### ") == 1
 
 
 def test_parse_findings_accepts_raw_json():
@@ -1008,6 +974,73 @@ def test_report_download_teaser_is_a_plain_text_file():
     body = response.body.decode("utf-8")
     assert 120 <= len(body.split()) <= 150
     assert "Recommended change" not in body
+
+
+def test_full_report_download_is_the_print_ready_html_report():
+    import server
+
+    row = {
+        "name": "acme-privacy.txt",
+        "source": "https://acme.com/privacy",
+        "chars": 4200,
+        "findings": json.dumps(FINDINGS),
+    }
+    patch = _MonkeyPatch()
+    try:
+        patch.setattr(server, "_row", lambda _id: row)
+        # Pretend no PDF engine is installed: the HTML report is the fallback.
+        patch.setattr(server, "_pdf_from_html", lambda _html: None)
+        response = asyncio.run(server.download_full_report("whatever"))
+    finally:
+        patch.undo()
+
+    assert response.headers["content-disposition"].endswith('-full.html"')
+    assert response.media_type.startswith("text/html")
+    body = response.body.decode("utf-8")
+    assert body.startswith("<!DOCTYPE html>")
+    assert "Soteria AI Compliance Readiness Audit" in body
+    assert "30-day remediation roadmap" in body
+    # The HTML report, not the Markdown one.
+    assert "# Soteria" not in body
+
+
+def test_full_report_download_serves_a_pdf_when_an_engine_is_available():
+    import server
+
+    row = {
+        "name": "acme.txt",
+        "source": "https://acme.com",
+        "chars": 900,
+        "findings": json.dumps(FINDINGS),
+    }
+    patch = _MonkeyPatch()
+    try:
+        patch.setattr(server, "_row", lambda _id: row)
+        patch.setattr(server, "_pdf_from_html", lambda _html: b"%PDF-1.7 fake")
+        response = asyncio.run(server.download_full_report("whatever"))
+    finally:
+        patch.undo()
+
+    assert response.headers["content-disposition"].endswith('-full.pdf"')
+    assert response.media_type == "application/pdf"
+    assert response.body.startswith(b"%PDF")
+
+
+def test_full_report_download_is_scoped_to_the_calling_tenant():
+    import pytest
+
+    import server
+
+    patch = _MonkeyPatch()
+    try:
+        # `_row` filters by tenant, so another workspace's id reads as missing.
+        patch.setattr(server, "_row", lambda _id: None)
+        with pytest.raises(Exception) as caught:
+            asyncio.run(server.download_full_report("another-tenant-doc"))
+    finally:
+        patch.undo()
+
+    assert getattr(caught.value, "status_code", None) == 404
 
 
 def test_normalize_findings_attaches_the_five_part_remediation():

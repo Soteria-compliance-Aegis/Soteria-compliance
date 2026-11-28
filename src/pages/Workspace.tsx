@@ -37,6 +37,7 @@ import {
   reauditDocument,
   remediationOf,
   downloadReport,
+  downloadFullReport,
   uploadDocument,
 } from '../lib/aegis'
 import type { Counts, DocumentDetail, DocumentSummary, Finding, Health, Stats, Status } from '../lib/aegis'
@@ -609,7 +610,7 @@ function DocumentView({ id }: { id: string }) {
   const [mode, setMode] = useState<'detail' | 'buyer'>('detail')
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [downloading, setDownloading] = useState<'full' | 'teaser' | null>(null)
+  const [downloading, setDownloading] = useState<'full' | 'teaser' | 'pdf' | null>(null)
   const [rerunning, setRerunning] = useState(false)
   const [confirm, setConfirm] = useState(false)
 
@@ -662,6 +663,19 @@ function DocumentView({ id }: { id: string }) {
     setActionError(null)
     try {
       await downloadReport(doc.id, kind, doc.name)
+    } catch (caught) {
+      setActionError((caught as Error).message)
+    } finally {
+      setDownloading(null)
+    }
+  }
+
+  const downloadPdf = async () => {
+    if (!doc) return
+    setDownloading('pdf')
+    setActionError(null)
+    try {
+      await downloadFullReport(doc.id, doc.name)
     } catch (caught) {
       setActionError((caught as Error).message)
     } finally {
@@ -744,6 +758,16 @@ function DocumentView({ id }: { id: string }) {
                 onClick={() => void download('teaser')}
               >
                 Teaser
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={downloading === 'pdf'}
+                disabled={downloading !== null && downloading !== 'pdf'}
+                onClick={() => void downloadPdf()}
+              >
+                <Download className="size-3.5" aria-hidden />
+                Download Full PDF Report
               </Button>
             </>
           ) : null}

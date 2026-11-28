@@ -41,9 +41,10 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.concurrency import run_in_threadpool
 
 import artifacts
 import audit_cli
@@ -305,6 +306,23 @@ def _findings(row: sqlite3.Row) -> list[dict[str, str]]:
     return reporter.parse_findings(parsed)
 
 
+def _report_summary(row: sqlite3.Row, findings: list[dict[str, Any]]) -> dict[str, Any]:
+    """The CLI's report payload, rebuilt from one stored dashboard document."""
+    source = row["source"] or row["name"]
+    company = (
+        audit_cli.company_from_url(source)
+        if source.startswith(("http://", "https://"))
+        else Path(row["name"]).stem[:60] or "Client"
+    )
+    return audit_cli.build_summary(
+        company=company,
+        target=source,
+        sources=[{"url": row["source"]}] if row["source"] else [],
+        document_chars=row["chars"] if "chars" in row.keys() else 0,
+        findings=findings,
+    )
+
+
 def _teaser_text(row: sqlite3.Row, findings: list[dict[str, Any]]) -> str:
     """The cold-outreach teaser, built by the CLI's own renderer.
 
@@ -312,20 +330,30 @@ def _teaser_text(row: sqlite3.Row, findings: list[dict[str, Any]]) -> str:
     this reuses ``build_summary``/``build_teaser`` rather than keeping a second
     flavour of the same pitch in sync by hand.
     """
-    source = row["source"] or row["name"]
-    company = (
-        audit_cli.company_from_url(source)
-        if source.startswith(("http://", "https://"))
-        else Path(row["name"]).stem[:60] or "Client"
-    )
-    summary = audit_cli.build_summary(
-        company=company,
-        target=source,
-        sources=[{"url": row["source"]}] if row["source"] else [],
-        document_chars=row["chars"] if "chars" in row.keys() else 0,
-        findings=findings,
-    )
-    return audit_cli.build_teaser(summary)
+    return audit_cli.build_teaser(_report_summary(row, findings))
+
+
+def _html_report(row: sqlite3.Row, findings: list[dict[str, Any]]) -> str:
+    """The client-delivery HTML report, built by the CLI's own renderer."""
+    return audit_cli.render_html(_report_summary(row, findings))
+
+
+def _pdf_from_html(html_text: str) -> bytes | None:
+    """PDF bytes when WeasyPrint is importable, else ``None``.
+
+    WeasyPrint is optional (it needs native GTK libraries), so a missing or
+    broken install must fall back to the print-ready HTML rather than fail the
+    download. The report is self-contained, so nothing outside the string is
+    fetched while rendering.
+    """
+    try:
+        from weasyprint import HTML  # type: ignore[import-not-found]
+    except Exception:  # noqa: BLE001 - absent or unloadable native dependency
+        return None
+    try:
+        return HTML(string=html_text).write_pdf()
+    except Exception:  # noqa: BLE001 - a broken engine falls back to the HTML
+        return None
 
 
 def _counts(findings: list[dict[str, str]]) -> dict[str, int]:
@@ -1572,6 +1600,38 @@ def download_report(document_id: str, kind: str = "full") -> PlainTextResponse:
         reporter.render_full_report(findings, row["source"]),
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{stem}-full.md"'},
+    )
+
+
+@app.get("/api/documents/{document_id}/pdf")
+async def download_full_report(document_id: str) -> Response:
+    """The full institutional report: PDF when an engine exists, else HTML.
+
+    Same tenant scoping as every other document route: ``_row`` filters by the
+    caller's tenant, so an id from another workspace reads as 404.
+
+    Async because the renderer is synchronous and CPU-bound: WeasyPrint lays out
+    the whole document in one blocking call, so it runs in the threadpool rather
+    than stalling every other request on the event loop.
+    """
+    row = _row(document_id)
+    if row is None:
+        raise HTTPException(404, "No such document.")
+    findings = _findings(row)
+    if not findings:
+        raise HTTPException(409, "Audit the document before downloading a report.")
+    stem = _safe_stem(row["name"])
+    html_text = _html_report(row, findings)
+    pdf = await run_in_threadpool(_pdf_from_html, html_text)
+    if pdf:
+        return Response(
+            pdf,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{stem}-full.pdf"'},
+        )
+    return HTMLResponse(
+        html_text,
+        headers={"Content-Disposition": f'attachment; filename="{stem}-full.html"'},
     )
 
 

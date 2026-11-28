@@ -14,6 +14,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+import audit_cli
 from auditor import MODEL_FAST, POLICY_LABELS, TokenBudget, audit_document, classify_page
 from reporter import write_reports
 from scraper import DEFAULT_MAX_CHARS, Section, clean_html, format_sections, kind_for_path, scrape, truncate
@@ -49,7 +50,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--out-dir",
         default="output",
         metavar="DIR",
-        help="Directory for full_report.md and teaser_report.md (default: output)",
+        help="Directory for full_report.md and teaser_report.txt (default: output)",
     )
     parser.add_argument(
         "--max-chars",
@@ -132,7 +133,20 @@ def main(argv: list[str] | None = None) -> int:
         detail = "" if finding["severity"] == "None" else f" ({finding['severity']})"
         print(f"[main] {finding['regulation']}: {finding['status']}{detail}")
 
-    full_path, teaser_path = write_reports(findings, source, out_dir=args.out_dir)
+    # The teaser is the CLI's own paste-ready renderer, not a second Markdown
+    # flavour: one teaser implementation serves outreach, the server and here.
+    summary = audit_cli.build_summary(
+        company=(
+            audit_cli.company_from_url(url) if url else Path(args.file).stem
+        ),
+        target=url or str(Path(args.file)),
+        sources=[{"kind": "privacy", "url": url or str(Path(args.file))}],
+        document_chars=len(text),
+        findings=findings,
+    )
+    full_path, teaser_path = write_reports(
+        findings, source, audit_cli.build_teaser(summary), out_dir=args.out_dir
+    )
     print(f"[main] wrote {full_path}")
     print(f"[main] wrote {teaser_path}")
     return 0

@@ -533,14 +533,13 @@ export function reportUrl(id: string, kind: 'full' | 'teaser') {
   return `/api/documents/${id}/report?kind=${kind}`
 }
 
-/**
- * Download a rendered report. A plain anchor cannot carry the bearer header,
- * so the file is fetched and saved from a blob instead.
- */
-export async function downloadReport(id: string, kind: 'full' | 'teaser', name: string): Promise<void> {
-  const res = await request(reportUrl(id, kind))
-  if (!res.ok) throw await apiError(res)
+/** The full institutional report: a PDF when the server has an engine, else HTML. */
+export function fullReportUrl(id: string) {
+  return `/api/documents/${id}/pdf`
+}
 
+/** Save a downloaded response body under `filename`, failing loudly if empty. */
+async function saveResponseBlob(res: Response, filename: string, emptyMessage: string): Promise<void> {
   const contentType = res.headers.get('content-type') ?? ''
   if (contentType.includes('application/json')) {
     // A JSON body here is an error payload, not a report.
@@ -554,15 +553,13 @@ export async function downloadReport(id: string, kind: 'full' | 'teaser', name: 
     throw new ApiError('The report download was interrupted before it finished. Try again.', res.status, 'blob_read_failed')
   }
   if (!blob.size) {
-    throw new ApiError('The server returned an empty report. Re-audit the document, then download again.', res.status, 'empty_report')
+    throw new ApiError(emptyMessage, res.status, 'empty_report')
   }
 
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
-  const stem = name.replace(/\.[^.]+$/, '') || 'report'
   link.href = url
-  // The teaser is plain text for pasting into an email; the full report is Markdown.
-  link.download = `${stem}-${kind}${kind === 'teaser' ? '.txt' : '.md'}`
+  link.download = filename
   try {
     document.body.appendChild(link)
     link.click()
@@ -573,6 +570,43 @@ export async function downloadReport(id: string, kind: 'full' | 'teaser', name: 
     // Revoking synchronously can cancel the save in some browsers.
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
+}
+
+function fileStem(name: string): string {
+  return name.replace(/\.[^.]+$/, '') || 'report'
+}
+
+/**
+ * Download a rendered report. A plain anchor cannot carry the bearer header,
+ * so the file is fetched and saved from a blob instead.
+ */
+export async function downloadReport(id: string, kind: 'full' | 'teaser', name: string): Promise<void> {
+  const res = await request(reportUrl(id, kind))
+  if (!res.ok) throw await apiError(res)
+  // The teaser is plain text for pasting into an email; the full report is Markdown.
+  await saveResponseBlob(
+    res,
+    `${fileStem(name)}-${kind}${kind === 'teaser' ? '.txt' : '.md'}`,
+    'The server returned an empty report. Re-audit the document, then download again.',
+  )
+}
+
+/**
+ * Download the full institutional report. The server sends a PDF when
+ * WeasyPrint is installed and the print-ready HTML report otherwise, so the
+ * saved extension follows the actual content type.
+ */
+export async function downloadFullReport(id: string, name: string): Promise<void> {
+  const res = await request(fullReportUrl(id))
+  if (!res.ok) throw await apiError(res)
+
+  const contentType = res.headers.get('content-type') ?? ''
+  const extension = contentType.includes('application/pdf') ? '.pdf' : '.html'
+  await saveResponseBlob(
+    res,
+    `${fileStem(name)}-full${extension}`,
+    'The server returned an empty report. Re-audit the document, then download again.',
+  )
 }
 
 export function formatBytes(bytes: number): string {

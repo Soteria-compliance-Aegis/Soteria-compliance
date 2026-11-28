@@ -538,7 +538,10 @@ def build_teaser(summary: dict) -> str:
     )
 
     if not open_items:
-        if any(item.get("assumed") for item in summary["frameworks"]):
+        graded = [
+            item for item in summary["frameworks"] if item["status"] != NA_STATUS
+        ]
+        if not graded or any(item.get("assumed") for item in summary["frameworks"]):
             # Nothing was actually graded: never congratulate a prospect on
             # disclosures the scan could not read.
             line = (
@@ -687,7 +690,11 @@ display:flex;justify-content:space-between;gap:16px;
 font:400 9.5px/1.6 "Segoe UI",system-ui,sans-serif;letter-spacing:.07em;
 text-transform:uppercase;color:var(--faint)}
 @media print{
-  @page{size:A4;margin:13mm 12mm}
+  @page{size:A4;margin:15mm 13mm 19mm;
+    @bottom-left{content:"Soteria \2014 AI compliance assurance";
+      font:400 8pt/1.4 "Segoe UI",system-ui,sans-serif;letter-spacing:.04em;color:#7a8291}
+    @bottom-right{content:"Page " counter(page) " of " counter(pages);
+      font:400 8pt/1.4 "Segoe UI",system-ui,sans-serif;color:#7a8291}}
   body{background:#fff;font-size:10.5pt;line-height:1.5}
   .report{max-width:none;width:auto;padding:0;background:#fff}
   h1{font-size:23pt}
