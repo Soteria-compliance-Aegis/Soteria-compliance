@@ -41,6 +41,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -58,6 +59,7 @@ import logs
 import monitoring
 import redteam
 import reporter
+from app.services.teaser import from_summary as teaser_report_from_summary
 import tenancy
 from rules import NA_STATUS, OPEN_STATUSES, REGULATIONS
 from scraper import DEFAULT_MAX_CHARS, Section, format_sections_report, kind_for_path
@@ -82,6 +84,31 @@ def is_prod() -> bool:
 
 
 IS_PROD = is_prod()
+
+# CORS is only needed by a separately hosted frontend (or the Vite dev server).
+# The built workspace is served same-origin, so unset means the local dev URLs
+# and nothing else. A wildcard is never honoured.
+DEFAULT_ALLOWED_ORIGINS: tuple[str, ...] = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+)
+
+
+def allowed_origins() -> list[str]:
+    """Browser origins permitted to call the API, from ``ALLOWED_ORIGINS``.
+
+    Comma-separated exact origins (``https://app.example.com,http://localhost:5173``).
+    Trailing slashes are trimmed and ``*`` is dropped, so a stray wildcard can
+    never re-open the API to every site. Unset falls back to the local dev URLs.
+    """
+    raw = os.getenv("ALLOWED_ORIGINS", "")
+    origins = [
+        origin.strip().rstrip("/")
+        for origin in raw.split(",")
+        if origin.strip() and origin.strip() != "*"
+    ]
+    return origins or list(DEFAULT_ALLOWED_ORIGINS)
+
 
 # ``/api/health`` stays open so container and n8n probes work without a key.
 # The docs routes stay open in development, where the schema is a feature; they
@@ -330,7 +357,7 @@ def _teaser_text(row: sqlite3.Row, findings: list[dict[str, Any]]) -> str:
     this reuses ``build_summary``/``build_teaser`` rather than keeping a second
     flavour of the same pitch in sync by hand.
     """
-    return audit_cli.build_teaser(_report_summary(row, findings))
+    return teaser_report_from_summary(_report_summary(row, findings)).cold_outreach
 
 
 def _html_report(row: sqlite3.Row, findings: list[dict[str, Any]]) -> str:
@@ -416,9 +443,11 @@ def _detail(row: sqlite3.Row) -> dict[str, Any]:
     payload["source"] = row["source"]
     payload["clauseReport"] = _clause_report(row)
     if findings:
+        teaser_report = teaser_report_from_summary(_report_summary(row, findings))
         payload["reports"] = {
             "full": reporter.render_full_report(findings, row["source"]),
-            "teaser": _teaser_text(row, findings),
+            "teaser": teaser_report.cold_outreach,
+            "teaserReport": teaser_report.model_dump(),
         }
     return payload
 
@@ -700,6 +729,21 @@ async def log_requests(request: Request, call_next):
         )
     response.headers["X-Request-ID"] = request_id
     return response
+
+
+# Added last so it is the outermost middleware: preflight OPTIONS never needs a
+# token, and a 401 from ``authenticate`` still carries the CORS headers a
+# browser can read instead of failing as an opaque network error.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins(),
+    # Auth is a bearer/X-API-Key header, never a cookie, so credentials are off.
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "X-API-Key", "Content-Type", "Accept"],
+    expose_headers=["X-Request-ID"],
+    max_age=600,
+)
 
 
 @app.exception_handler(StarletteHTTPException)

@@ -19,6 +19,7 @@ os.environ.setdefault(
 )
 
 import pytest  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import fetcher  # noqa: E402
@@ -241,3 +242,85 @@ def test_monitoring_schema_is_tenant_scoped(tmp_path):
         for table in ("monitored_targets", "monitoring_snapshots"):
             columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
             assert "tenant_id" in columns, table
+
+
+# --------------------------------------------------------------------------- #
+# CORS allow-list
+# --------------------------------------------------------------------------- #
+
+
+def _cors_options() -> dict:
+    """The options the CORSMiddleware was built with at import time."""
+    entry = next(
+        item for item in server.app.user_middleware if item.cls is CORSMiddleware
+    )
+    return entry.kwargs
+
+
+def test_allowed_origins_defaults_to_local_dev(monkeypatch):
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+
+    assert server.allowed_origins() == list(server.DEFAULT_ALLOWED_ORIGINS)
+    assert "*" not in server.allowed_origins()
+
+
+def test_allowed_origins_parses_env_and_refuses_a_wildcard(monkeypatch):
+    monkeypatch.setenv(
+        "ALLOWED_ORIGINS",
+        " https://app.soteria.ai/ , http://localhost:5173 , * ",
+    )
+
+    assert server.allowed_origins() == [
+        "https://app.soteria.ai",
+        "http://localhost:5173",
+    ]
+
+
+def test_cors_middleware_is_outermost_and_never_a_wildcard():
+    assert server.app.user_middleware[0].cls is CORSMiddleware
+    options = _cors_options()
+
+    assert options["allow_origins"] == server.allowed_origins()
+    assert "*" not in options["allow_origins"]
+    assert "Authorization" in options["allow_headers"]
+    assert "X-API-Key" in options["allow_headers"]
+    assert options["allow_credentials"] is False
+
+
+def test_cors_preflight_is_answered_before_auth(client, monkeypatch):
+    monkeypatch.setenv("AEGIS_ENV", "dev")
+    monkeypatch.setenv("AEGIS_API_KEY", "key-tenant-a")
+    origin = _cors_options()["allow_origins"][0]
+
+    response = client.options(
+        "/api/documents",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+
+    # No token is sent: the preflight must not be rejected by auth.
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
+    assert "authorization" in response.headers["access-control-allow-headers"].lower()
+
+
+def test_cors_headers_survive_an_auth_rejection(client, monkeypatch):
+    monkeypatch.setenv("AEGIS_ENV", "dev")
+    monkeypatch.setenv("AEGIS_API_KEY", "key-tenant-a")
+    origin = _cors_options()["allow_origins"][0]
+
+    response = client.get("/api/documents", headers={"Origin": origin})
+
+    assert response.status_code == 401
+    assert response.headers["access-control-allow-origin"] == origin
+
+
+def test_unknown_origins_are_not_echoed(client):
+    response = client.get(
+        "/api/health", headers={"Origin": "https://evil.example"}
+    )
+
+    assert "access-control-allow-origin" not in response.headers

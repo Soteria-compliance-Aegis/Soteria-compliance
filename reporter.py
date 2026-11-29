@@ -3,7 +3,7 @@
 Statuses are kept in separate blocks so nothing reads as an alarm when it is
 not one: open gaps (Fail/Warning), clean passes, and out-of-scope items that
 were never graded against the company. The teaser itself lives in
-``audit_cli.build_teaser`` so outreach, the API and the CLI share one renderer.
+``app.services.teaser`` so outreach, the API and the CLI share one renderer.
 """
 
 from __future__ import annotations

@@ -16,12 +16,20 @@ then only a 120-150 word plain-text teardown is printed to stdout, naming the
 top gaps and the missing disclosure without the remediation steps, so it can be
 pasted straight into an email.
 
+Pass ``--batch prospects.csv`` for prospecting at list scale. Every row is
+audited, its branded PDF lands in ``output/reports/{company_slug}_audit.pdf``,
+and a ready-to-send plain-text email is drafted from the shared teaser service.
+The master ``output/outreach_ready.csv`` carries the prospect details, readiness
+score, PDF path and email subject/body; per-row failures are logged to
+``output/batch_errors.csv`` and never stop the batch.
+
 Technical AI risk assessment, not legal advice.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import re
@@ -38,6 +46,7 @@ import fetcher
 import scraper
 from diff_engine import FRAMEWORKS
 from rules import NA_STATUS
+from app.services.teaser import from_summary as teaser_report_from_summary
 
 # The four frameworks this deliverable covers, in the order clients read them.
 FRAMEWORK_ORDER: tuple[str, ...] = (
@@ -59,32 +68,32 @@ REPORT_NOTE = (
 )
 MAX_MARKDOWN_ACTIONS = 3
 
-# Cold-outreach teaser: short enough to read in an inbox, long enough to carry
-# the two or three gaps that make a founder reply. Quotes are trimmed first when
-# a finding runs long, so the length never depends on how verbose the model was.
-MAX_TEASER_GAPS = 3
-TEASER_MIN_WORDS = 120
-TEASER_MAX_WORDS = 150
-TEASER_QUOTE_LIMITS: tuple[int, ...] = (110, 70, 40, 0)
-TEASER_COUNT_WORDS = {1: "One", 2: "Two", 3: "Three"}
-# What a buyer would look for and not find, per framework. These name the absent
-# disclosure only; the fix stays in the paid report.
-TEASER_MISSING: dict[str, str] = {
-    "ccpa_admt": (
-        "no pre-use ADMT notice, opt-out route or human-review right for automated "
-        "decisions"
-    ),
-    "colorado_sb26_189": (
-        "no consequential-decision notice, adverse-outcome explanation path or "
-        "human-review workflow"
-    ),
-    "nyc_ll144": (
-        "no published summary of an annual independent bias audit for your hiring tool"
-    ),
-    "texas_traiga": (
-        "no bias-testing, red-team or NIST AI RMF evidence for the models you ship"
-    ),
-}
+# Batch prospecting: one CSV row -> one audit, one PDF, one outreach email.
+DEFAULT_BATCH_CSV = "prospects.csv"
+DEFAULT_BATCH_TIMEOUT = 15.0
+MIN_PROSPECT_CHARS = 100
+EMAIL_MAX_GAPS = 2
+
+BATCH_COLUMNS: tuple[str, ...] = (
+    "company_name",
+    "website_url",
+    "privacy_policy_url",
+    "founder_name",
+    "founder_email",
+)
+OUTREACH_COLUMNS: tuple[str, ...] = (
+    *BATCH_COLUMNS,
+    "readiness_score",
+    "readiness_verdict",
+    "top_gaps",
+    "pdf_path",
+    "email_subject",
+    "email_body",
+)
+ERROR_COLUMNS: tuple[str, ...] = ("company_name", "website_url", "stage", "error")
+
+# A cold email carrying a URL reads as a link drop, and Gmail scores it down.
+_LINK_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 
 STATUS_RANK = {"Fail": 0, "Warning": 1, "Pass": 2, NA_STATUS: 3}
 SEVERITY_RANK = {"High": 0, "Medium": 1, "Low": 2, "None": 3}
@@ -138,6 +147,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Print a 120-150 word plain-text teardown for cold outreach instead of "
             "writing the Markdown, JSON, HTML and PDF exports"
+        ),
+    )
+    parser.add_argument(
+        "--batch",
+        nargs="?",
+        const=DEFAULT_BATCH_CSV,
+        metavar="CSV",
+        help=(
+            "Audit every prospect in a CSV (company_name, website_url, "
+            "privacy_policy_url, founder_name, founder_email); writes PDFs to "
+            "<out-dir>/reports and outreach_ready.csv plus batch_errors.csv"
+        ),
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_BATCH_TIMEOUT,
+        metavar="SECONDS",
+        help=(
+            "Per-request network timeout for --batch "
+            f"(default: {DEFAULT_BATCH_TIMEOUT:g})"
         ),
     )
     parser.add_argument(
@@ -462,144 +492,13 @@ def build_roadmap(summary: dict) -> list[dict]:
     return rows
 
 
-def _words(text: str) -> int:
-    return len(text.split())
-
-
-# A cold-email teaser gets pasted into mail clients, CRMs and plain-text fields,
-# so the typographic characters a model likes to emit are folded to ASCII.
-_TEASER_ASCII = str.maketrans(
-    {
-        "\u2014": "-",
-        "\u2013": "-",
-        "\u2018": "'",
-        "\u2019": "'",
-        "\u201c": '"',
-        "\u201d": '"',
-        "\u2026": "...",
-        "\u00a0": " ",
-    }
-)
-
-
-def _teaser_gap(item: dict, quote_limit: int) -> str:
-    """One gap line: what a buyer would look for, plus the client's own wording."""
-    plan = item.get("remediationPlan") or {}
-    missing = (
-        TEASER_MISSING.get(item["id"])
-        or _clip(plan.get("problem"), 110)
-        or "the disclosure this rule requires"
-    ).rstrip(".")
-    line = f"- {item['label']} ({item.get('severity') or 'Medium'}): {missing}"
-    quote = _clip(item.get("evidenceQuote"), quote_limit) if quote_limit else ""
-    if quote:
-        return f'{line} — your own page says "{quote.rstrip(".…")}."'
-    return line + "."
-
-
 def build_teaser(summary: dict) -> str:
     """120-150 word plain-text teardown for cold-outreach prospecting.
 
-    Names the top two or three gaps and the disclosure that is missing, quotes
-    the prospect's own published wording as proof the scan ran, and stops there:
-    the remediation steps stay in the paid report, which is the ask at the end.
+    Delegates to :mod:`app.services.teaser`, the single renderer shared by the
+    CLI, the dashboard API and the reporter, so outreach never drifts.
     """
-    company = summary["company"]
-    score = summary["readiness"]["score"]
-    score_text = f"{score}/100" if score is not None else "ungraded"
-    sources = ", ".join(
-        source.get("url", "") for source in summary["sources"] if source.get("url")
-    ) or summary["target"]
-
-    head = (
-        f"{company}: I read your public privacy, AI and terms pages against the four "
-        f"US AI rules enterprise buyers now check — CA ADMT, Colorado SB 26-189, "
-        f"NYC LL 144 and Texas TRAIGA. Readiness score: {score_text}."
-    )
-    scope = (
-        "Scope: public pages only, so anything behind a login or in a PDF was not "
-        "reviewed."
-    )
-    tail = (
-        "Not legal advice: a technical read of what your buyer's security reviewer "
-        "sees today. Reply and I'll send the 30-day fix list behind these."
-    )
-
-    open_items = sorted(
-        (
-            item
-            for item in summary["frameworks"]
-            if item["status"] in ("Fail", "Warning") and not item.get("assumed")
-        ),
-        key=lambda item: (
-            STATUS_RANK.get(item["status"], 4),
-            SEVERITY_RANK.get(item.get("severity", "None"), 4),
-        ),
-    )
-
-    if not open_items:
-        graded = [
-            item for item in summary["frameworks"] if item["status"] != NA_STATUS
-        ]
-        if not graded or any(item.get("assumed") for item in summary["frameworks"]):
-            # Nothing was actually graded: never congratulate a prospect on
-            # disclosures the scan could not read.
-            line = (
-                "Nothing conclusive came back on the pages I could open: the "
-                "language that settles pre-use notices, bias-audit summaries, "
-                "testing disclosures and opt-out routes was not in the public copy "
-                "I could reach. That usually means the detail lives behind a login, "
-                "in a PDF or in a security appendix buyers never see."
-            )
-        else:
-            line = (
-                "No gaps stood out on the pages I could open: pre-use notices, "
-                "bias-audit summaries, testing disclosures and opt-out routes all "
-                "read present, which is rare at this stage. That usually makes the "
-                "next enterprise review a short conversation rather than a "
-                "remediation project."
-            )
-        body = "\n".join([head, line])
-    else:
-        body = ""
-        for count in (MAX_TEASER_GAPS, 2, 1):
-            items = open_items[:count]
-            if len(items) < count:
-                continue
-            for limit in TEASER_QUOTE_LIMITS:
-                lead = (
-                    f"{TEASER_COUNT_WORDS[count]} gap a buyer will flag first:"
-                    if count == 1
-                    else f"{TEASER_COUNT_WORDS[count]} gaps a buyer will flag first:"
-                )
-                candidate = "\n".join(
-                    [head, lead, *(_teaser_gap(item, limit) for item in items)]
-                )
-                if _words("\n".join([candidate, scope, tail])) <= TEASER_MAX_WORDS:
-                    body = candidate
-                    break
-            if body:
-                break
-        if not body:  # pragma: no cover - a one-line body always fits the budget
-            body = "\n".join([head, _teaser_gap(open_items[0], 0)])
-
-    parts = [body, scope]
-    extras = [
-        f"Pages read: {_clip(sources, 90)}.",
-        "Every claim above cites your own published wording, not a guess.",
-        # A one-gap read that also has no quote can fall short of the word floor,
-        # so neutral scope statements pad it without inventing a finding.
-        "The scan checks pre-use notices, opt-out routes, bias-audit evidence and "
-        "claim substantiation.",
-        "Each item points at the page and wording a buyer's reviewer would open first.",
-    ]
-    while _words("\n".join([*parts, tail])) < TEASER_MIN_WORDS and extras:
-        candidate = [*parts, extras[0]]
-        if _words("\n".join([*candidate, tail])) > TEASER_MAX_WORDS:
-            break
-        parts = candidate
-        extras.pop(0)
-    return "\n".join([*parts, tail]).translate(_TEASER_ASCII)
+    return teaser_report_from_summary(summary).cold_outreach
 
 
 HTML_CSS = """
@@ -926,9 +825,359 @@ def _sources(page: scraper.Page) -> list[dict]:
     return [{"kind": section.kind, "url": section.url} for section in page.sections]
 
 
+# --------------------------------------------------------------------------- #
+# Batch prospecting: CSV in, PDFs and an outreach-ready CSV out
+# --------------------------------------------------------------------------- #
+
+
+class _StageError(Exception):
+    """One prospect failed at ``stage``; the batch records it and carries on."""
+
+    def __init__(self, stage: str, message: str) -> None:
+        super().__init__(message)
+        self.stage = stage
+        self.message = message
+
+
+def _clean(value: object) -> str:
+    return " ".join(str(value or "").split())
+
+
+def load_prospects(path: str | Path) -> list[dict[str, str]]:
+    """Read ``prospects.csv`` into normalised rows, skipping blank lines.
+
+    A UTF-8 BOM (what Excel writes) is tolerated. The five documented columns
+    must be present; blank cells are allowed and handled per row, so a prospect
+    without a privacy URL still gets audited from its website.
+    """
+    source = Path(path)
+    if not source.exists():
+        raise FileNotFoundError(f"Prospect CSV not found: {source}")
+
+    with source.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        reader.fieldnames = [_clean(name) for name in (reader.fieldnames or [])]
+        missing = [
+            column for column in BATCH_COLUMNS if column not in (reader.fieldnames or [])
+        ]
+        if missing:
+            raise ValueError(
+                f"{source} is missing column(s): {', '.join(missing)}. "
+                f"Expected: {', '.join(BATCH_COLUMNS)}"
+            )
+
+        rows: list[dict[str, str]] = []
+        for line_number, raw in enumerate(reader, start=2):
+            row = {column: _clean(raw.get(column)) for column in BATCH_COLUMNS}
+            if not any(row.values()):
+                continue
+            row["row"] = str(line_number)
+            rows.append(row)
+    return rows
+
+
+def _unique_slug(company: str, used: set[str]) -> str:
+    """Filesystem-safe company slug; repeats get ``-2``, ``-3``, ..."""
+    base = _slug(company)
+    slug = base
+    suffix = 2
+    while slug in used:
+        tail = f"-{suffix}"
+        slug = base[: 40 - len(tail)].rstrip("-") + tail
+        suffix += 1
+    used.add(slug)
+    return slug
+
+
+def _first_name(founder_name: str) -> str:
+    tokens = _clean(founder_name).split()
+    return tokens[0] if tokens else ""
+
+
+def strip_email_links(text: str) -> str:
+    """Remove URLs and the scanned-page list so the draft has no links."""
+    lines = []
+    for line in str(text or "").splitlines():
+        if line.strip().lower().startswith("pages read:"):
+            continue
+        cleaned = _LINK_RE.sub("", line)
+        cleaned = " ".join(cleaned.split())
+        if cleaned:
+            lines.append(cleaned)
+    return "\n".join(lines)
+
+
+def build_outreach_email(
+    teaser, *, company: str, founder_name: str, score: int | None
+) -> tuple[str, str]:
+    """Personalised subject and plain-text body from the shared teaser service.
+
+    The body cites the one or two top missing disclosures the teaser already
+    selected and stays link-free: no attachments, no URLs, no tracking.
+    """
+    gaps = list(teaser.top_gaps)[:EMAIL_MAX_GAPS]
+    if gaps:
+        noun = "gap" if len(gaps) == 1 else "gaps"
+        subject = f"{company}: {len(gaps)} AI disclosure {noun} a buyer will flag"
+    elif score is not None:
+        subject = f"{company}: a quick read on your AI disclosure readiness"
+    else:
+        subject = f"{company}: a quick read on your AI disclosures"
+
+    name = _first_name(founder_name)
+    greeting = f"Hi {name}," if name else "Hi,"
+    body = "\n".join(
+        [
+            greeting,
+            "",
+            strip_email_links(teaser.cold_outreach),
+            "",
+            "Best,",
+            "The Soteria team",
+        ]
+    )
+    return subject, body
+
+
+def write_prospect_pdf(
+    summary: dict, path: Path, *, want_pdf: bool = True
+) -> Path | None:
+    """Write the branded PDF, falling back to the print-ready HTML.
+
+    A missing or broken PDF engine must never drop a prospect from the batch;
+    the caller logs the fallback to ``batch_errors.csv``.
+    """
+    html_text = render_html(summary)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if want_pdf:
+        rendered = try_render_pdf(html_text, path)
+        if rendered is not None:
+            return rendered
+    path.with_suffix(".html").write_text(html_text, encoding="utf-8")
+    return None
+
+
+def _error_row(row: dict[str, str], stage: str, message: str) -> dict[str, str]:
+    return {
+        "company_name": row.get("company_name", ""),
+        "website_url": row.get("website_url") or row.get("privacy_policy_url", ""),
+        "stage": stage,
+        "error": _clean(message),
+    }
+
+
+def _process_prospect(
+    row: dict[str, str],
+    *,
+    slug: str,
+    directory: Path,
+    timeout: float,
+    max_chars: int,
+    want_pdf: bool,
+) -> tuple[dict[str, str], list[dict[str, str]]]:
+    """Audit one prospect and return its outreach row plus non-fatal warnings."""
+    company = row["company_name"]
+    target_raw = row.get("privacy_policy_url") or row.get("website_url", "")
+
+    try:
+        target = validate_target(target_raw)
+    except fetcher.FetchError as exc:
+        raise _StageError("target", f"{exc.code}: {exc.message}") from exc
+
+    try:
+        page = scraper.scrape(target, timeout=timeout, max_chars=max_chars)
+    except Exception as exc:  # noqa: BLE001 - one bad site must not stop the batch
+        raise _StageError("fetch", f"{type(exc).__name__}: {exc}") from exc
+    if len(page.text) < MIN_PROSPECT_CHARS:
+        raise _StageError(
+            "fetch",
+            f"Not enough readable text to audit ({len(page.text)} characters).",
+        )
+
+    try:
+        findings = auditor.audit_document(page.text, source=target)
+    except Exception as exc:  # noqa: BLE001 - surface it in the error CSV
+        raise _StageError("audit", f"{type(exc).__name__}: {exc}") from exc
+
+    summary = build_summary(
+        company=company,
+        target=target,
+        sources=_sources(page),
+        document_chars=len(page.text),
+        findings=findings,
+    )
+
+    warnings: list[dict[str, str]] = []
+    report_error = ""
+    try:
+        pdf_path = write_prospect_pdf(
+            summary, directory / "reports" / f"{slug}_audit.pdf", want_pdf=want_pdf
+        )
+    except Exception as exc:  # noqa: BLE001 - the audit itself is still good
+        pdf_path = None
+        report_error = f"{type(exc).__name__}: {exc}"
+        warnings.append(_error_row(row, "report", report_error))
+    if pdf_path is None and not report_error:
+        warnings.append(
+            _error_row(
+                row,
+                "pdf",
+                "No PDF engine available; wrote the print-ready HTML instead.",
+            )
+        )
+
+    try:
+        teaser = teaser_report_from_summary(summary, max_gaps=EMAIL_MAX_GAPS)
+        subject, body = build_outreach_email(
+            teaser,
+            company=company,
+            founder_name=row.get("founder_name", ""),
+            score=summary["readiness"]["score"],
+        )
+    except Exception as exc:  # noqa: BLE001 - no email means no outreach row
+        raise _StageError("email", f"{type(exc).__name__}: {exc}") from exc
+
+    score = summary["readiness"]["score"]
+    return (
+        {
+            **{column: row.get(column, "") for column in BATCH_COLUMNS},
+            "readiness_score": "" if score is None else str(score),
+            "readiness_verdict": summary["readiness"]["verdict"],
+            "top_gaps": "; ".join(
+                f"{gap.label} ({gap.severity}): {gap.missing_disclosure}"
+                for gap in teaser.top_gaps
+            ),
+            "pdf_path": str(pdf_path) if pdf_path else "",
+            "email_subject": subject,
+            "email_body": body,
+        },
+        warnings,
+    )
+
+
+def run_batch(
+    rows: list[dict[str, str]],
+    *,
+    out_dir: str | Path = "output",
+    timeout: float = DEFAULT_BATCH_TIMEOUT,
+    max_chars: int = scraper.DEFAULT_MAX_CHARS,
+    want_pdf: bool = True,
+    progress=None,
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Audit every row; return ``(ready_rows, error_rows)`` and never raise."""
+    directory = Path(out_dir)
+    (directory / "reports").mkdir(parents=True, exist_ok=True)
+    report = progress or (lambda message: None)
+
+    ready: list[dict[str, str]] = []
+    errors: list[dict[str, str]] = []
+    used_slugs: set[str] = set()
+
+    for index, row in enumerate(rows, start=1):
+        company = row.get("company_name", "").strip()
+        if not company:
+            errors.append(_error_row(row, "input", "company_name is empty."))
+            continue
+        if not (row.get("website_url") or row.get("privacy_policy_url")):
+            errors.append(
+                _error_row(
+                    row, "input", "both website_url and privacy_policy_url are empty."
+                )
+            )
+            continue
+
+        slug = _unique_slug(company, used_slugs)
+        report(f"[batch] {index}/{len(rows)} {company}")
+        try:
+            record, warnings = _process_prospect(
+                row,
+                slug=slug,
+                directory=directory,
+                timeout=timeout,
+                max_chars=max_chars,
+                want_pdf=want_pdf,
+            )
+        except _StageError as exc:
+            errors.append(_error_row(row, exc.stage, exc.message))
+            report(f"[batch]   failed at {exc.stage}: {exc.message}")
+            continue
+        except Exception as exc:  # noqa: BLE001 - never crash the batch
+            errors.append(
+                _error_row(row, "unexpected", f"{type(exc).__name__}: {exc}")
+            )
+            report(f"[batch]   failed: {type(exc).__name__}: {exc}")
+            continue
+
+        errors.extend(warnings)
+        ready.append(record)
+        score = record["readiness_score"] or "n/a"
+        report(f"[batch]   readiness {score} — {record['readiness_verdict']}")
+
+    return ready, errors
+
+
+def write_batch_outputs(
+    out_dir: str | Path,
+    ready: list[dict[str, str]],
+    errors: list[dict[str, str]],
+) -> tuple[Path, Path]:
+    """Write ``outreach_ready.csv`` and ``batch_errors.csv`` side by side."""
+    directory = Path(out_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    ready_path = directory / "outreach_ready.csv"
+    errors_path = directory / "batch_errors.csv"
+
+    for path, columns, records in (
+        (ready_path, OUTREACH_COLUMNS, ready),
+        (errors_path, ERROR_COLUMNS, errors),
+    ):
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(records)
+    return ready_path, errors_path
+
+
+def run_batch_mode(args: argparse.Namespace) -> int:
+    """``--batch`` entry point: load, audit, export, report."""
+    source = Path(args.batch)
+    try:
+        rows = load_prospects(source)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Batch input rejected: {exc}", file=sys.stderr)
+        return 2
+    if not rows:
+        print(f"No prospect rows found in {source}.", file=sys.stderr)
+        return 1
+
+    print(f"[batch] {len(rows)} prospect(s) from {source}", flush=True)
+    ready, errors = run_batch(
+        rows,
+        out_dir=args.out_dir,
+        timeout=args.timeout,
+        max_chars=args.max_chars,
+        progress=lambda message: print(message, flush=True),
+    )
+    ready_path, errors_path = write_batch_outputs(args.out_dir, ready, errors)
+
+    print(
+        f"[batch] ready={len(ready)} error(s)={len(errors)} — ",
+        end="",
+        flush=True,
+    )
+    print(f"wrote {ready_path} and {errors_path}", flush=True)
+    return 0 if ready else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     args = parse_args(argv)
+    if args.batch is not None:
+        if not os.getenv("GROQ_API_KEY"):
+            print("GROQ_API_KEY is missing. Add it to .env and retry.", file=sys.stderr)
+            return 2
+        return run_batch_mode(args)
+
     url = args.url_option or args.target
     # In teaser mode stdout is the deliverable, so progress stays on stderr and
     # the paste-ready text is the only thing in the pipe.

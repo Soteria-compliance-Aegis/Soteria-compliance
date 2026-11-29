@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Soteria — buyer-readiness diagnostics for Series A and B AI teams</title>
+<meta name="description" content="Soteria runs the Aegis diagnostic engine over the public pages an enterprise buyer reads, and returns a one-page scorecard, claim-versus-policy diffs and a red-team log. Seven rubrics, ahead of the January 1, 2027 milestones." />
+<meta name="theme-color" content="#080b0a" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23080b0a'/%3E%3Cpath d='M16 3.6 26.8 8v8.6c0 6.2-4.4 10.7-10.8 12.8C9.6 27.3 5.2 22.8 5.2 16.6V8L16 3.6Z' fill='none' stroke='%23e8c17d' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpath d='M11.4 16.2l3.4 3.4 6.2-6.4' fill='none' stroke='%2386d6c0' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Spectral:ital,wght@0,300;0,400;0,500;1,400&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header" id="siteHeader">
+  <div class="shell header-inner">
+    <a class="brand" href="#top" aria-label="Soteria, home">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <path class="brand-ring" d="M16 3.6 26.8 8v8.6c0 6.2-4.4 10.7-10.8 12.8C9.6 27.3 5.2 22.8 5.2 16.6V8L16 3.6Z" fill="none" stroke-width="1.7" stroke-linejoin="round" />
+        <path class="brand-check" d="M11.4 16.2l3.4 3.4 6.2-6.4" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span class="brand-word">Soteria</span>
+    </a>
+
+    <nav class="nav-desktop" aria-label="Primary">
+      <a href="#how">How a run works</a>
+      <a href="#sample">Sample output</a>
+      <a href="#rubrics">Rubrics</a>
+      <a href="#why">Why Soteria</a>
+    </nav>
+
+    <div class="header-actions">
+      <p class="deadline"><span class="deadline-dot" aria-hidden="true"></span>Milestones 1 Jan 2027</p>
+      <a class="btn btn-solid btn-header" href="#request">Request a diagnostic</a>
+      <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mobileNav" aria-label="Open menu">
+        <span class="menu-bar" aria-hidden="true"></span>
+      </button>
+    </div>
+  </div>
+
+  <nav class="mobile-nav" id="mobileNav" aria-label="Mobile" data-open="false">
+    <div class="mobile-nav-inner">
+      <a href="#how">How a run works</a>
+      <a href="#sample">Sample output</a>
+      <a href="#rubrics">Rubrics</a>
+      <a href="#why">Why Soteria</a>
+      <a href="#request" class="mobile-cta">Request a diagnostic</a>
+    </div>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <div class="shell hero-grid">
+      <div class="hero-copy">
+        <h1>Your buyer has already read your public pages.</h1>
+        <p class="hero-lede">
+          Soteria runs the Aegis engine over the artifacts an enterprise buyer actually opens:
+          privacy policy, terms, AI disclosures, careers pages. You get a scored page, the claims
+          that contradict your own record, and a red-team log that closes the gap. Before the
+          January 1, 2027 milestones, and before the deal slips another quarter.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-solid" href="#request">Request a diagnostic</a>
+          <a class="btn btn-outline" href="#sample">See a real diff</a>
+        </div>
+        <ul class="hero-facts">
+          <li><strong>Seven rubrics</strong> across US federal, five states and India</li>
+          <li><strong>Public artifacts only</strong>: no system access, no data room, no install</li>
+          <li><strong>Every finding quotes your sentence</strong>, with the page it came from</li>
+        </ul>
+        <p class="hero-jump"><a href="#rubrics">Jump to the seven rubrics</a></p>
+      </div>
+
+      <aside class="specimen" aria-labelledby="specimen-title">
+        <p class="specimen-stamp" aria-hidden="true">Scope<br />public artifacts</p>
+        <div class="specimen-top">
+          <p class="specimen-title" id="specimen-title">Aegis readiness scorecard</p>
+          <p class="specimen-run">Run 0247<br />24 Nov 2026</p>
+        </div>
+        <div class="specimen-subject">
+          <p class="specimen-name">Redwood</p>
+          <p class="specimen-scope">AI hiring assistant. Read from the product site, privacy policy and careers page.</p>
+        </div>
+        <ul class="specimen-rows">
+          <li style="--i:0"><span class="row-code">FTC §5</span><span class="row-name">Claims substantiation</span><span class="verdict verdict-warn">Warning</span></li>
+          <li style="--i:1"><span class="row-code">CA ADMT</span><span class="row-name">Automated decisions</span><span class="verdict verdict-fail">Fail</span></li>
+          <li style="--i:2"><span class="row-code">CO SB 26-189</span><span class="row-name">Colorado AI Act</span><span class="verdict verdict-pass">Pass</span></li>
+          <li style="--i:3"><span class="row-code">Texas TRAIGA</span><span class="row-name">AI governance</span><span class="verdict verdict-pass">Pass</span></li>
+          <li style="--i:4"><span class="row-code">NYC LL144</span><span class="row-name">Bias audit disclosure</span><span class="verdict verdict-warn">Warning</span></li>
+          <li style="--i:5"><span class="row-code">Illinois HB 3773</span><span class="row-name">AI in employment</span><span class="verdict verdict-fail">Fail</span></li>
+          <li style="--i:6"><span class="row-code">India DPDP</span><span class="row-name">Consent and notice</span><span class="verdict verdict-pass">Pass</span></li>
+        </ul>
+        <div class="specimen-bar" role="img" aria-label="Three rubrics pass, two warn, two fail">
+          <span class="bar-pass"></span><span class="bar-warn"></span><span class="bar-fail"></span>
+        </div>
+        <div class="specimen-foot">
+          <dl class="tally">
+            <div><dt>Pass</dt><dd>3</dd></div>
+            <div><dt>Warning</dt><dd>2</dd></div>
+            <div><dt>Fail</dt><dd>2</dd></div>
+          </dl>
+          <a class="specimen-link" href="#sample">Open the full run</a>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="shell">
+      <div class="section-head">
+        <h2>Three documents, in the order a buyer asks for them.</h2>
+        <p class="section-lede">
+          Aegis does not sell a dashboard you have to keep fed. One run produces the three
+          artifacts that move a review: something a reviewer can score, something that catches
+          your own marketing in a contradiction, and something that survives an adversarial read.
+        </p>
+      </div>
+
+      <ol class="docket">
+        <li>
+          <span class="docket-num">01</span>
+          <div class="docket-main">
+            <h3>One-page scorecard</h3>
+            <p>
+              Seven rubrics, one line each, scored Pass, Warning or Fail with the sentence that
+              decided it. A reviewer who knows nothing about your company can score it in a minute
+              and forward it into the security questionnaire thread.
+            </p>
+            <p class="docket-out"><span>You get</span> Seven verdicts, one evidence quote each, a one-page PDF and a workspace link.</p>
+          </div>
+          <div class="docket-sample" aria-hidden="true">
+            <p class="sample-line"><span class="row-code">CA ADMT</span><span class="verdict verdict-fail">Fail</span></p>
+            <p class="sample-quote">“No pre-use notice or opt-out on the candidate screening path.”</p>
+          </div>
+        </li>
+
+        <li>
+          <span class="docket-num">02</span>
+          <div class="docket-main">
+            <h3>Claim-versus-policy diff</h3>
+            <p>
+              Your published claim on one side, your own record on the other. Where they disagree
+              the finding is not a legal opinion. It is a contradiction a buyer can reproduce in
+              ten seconds, which is exactly why it stalls a review.
+            </p>
+            <p class="docket-out"><span>You get</span> Quote pairs, a verdict per pair, and a rewritten claim that the record supports.</p>
+          </div>
+          <div class="docket-sample" aria-hidden="true">
+            <p class="sample-line"><span class="row-code">Claim 1</span><span class="verdict verdict-fail">Contradicted</span></p>
+            <p class="sample-quote">“Our AI never sees your personal data.”</p>
+            <p class="sample-note">Sub-processor list names an LLM vendor with 30-day retention.</p>
+          </div>
+        </li>
+
+        <li>
+          <span class="docket-num">03</span>
+          <div class="docket-main">
+            <h3>Red-team log</h3>
+            <p>
+              Adversarial prompts pushed at your disclosure text and product surface, logged with
+              severity, the exact reproduction, and the change that closes it. Run before a buyer’s
+              security team finds the same gap two weeks into procurement.
+            </p>
+            <p class="docket-out"><span>You get</span> Findings with severity, a reproduction step, and a closure note per finding.</p>
+          </div>
+          <div class="docket-sample" aria-hidden="true">
+            <p class="sample-line"><span class="row-code">RT-14</span><span class="verdict verdict-fail">High</span></p>
+            <p class="sample-quote">Disclosure page answers “can I opt out?” with a link that 404s.</p>
+            <p class="sample-note">Repro: open /ai-disclosure, follow “your choices”.</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section section-paper" id="sample">
+    <div class="shell">
+      <div class="section-head">
+        <h2>The whole deliverable, at real length.</h2>
+        <p class="section-lede">
+          A complete run against a fictional hiring product: seven scored rubrics, three claim
+          conflicts, remediation written as instructions rather than advice. Open any rubric to
+          read the evidence behind the verdict.
+        </p>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Sample run output">
+        <button class="tab" role="tab" id="tab-score" type="button" aria-controls="panel-score" aria-selected="true">Readiness scorecard</button>
+        <button class="tab" role="tab" id="tab-diff" type="button" aria-controls="panel-diff" aria-selected="false">Claim-versus-policy diff</button>
+        <span class="tab-indicator" aria-hidden="true"></span>
+      </div>
+
+      <div class="panels">
+        <div class="panel" id="panel-score" role="tabpanel" aria-labelledby="tab-score" tabindex="0">
+          <div class="sheet">
+            <header class="sheet-head">
+              <div>
+                <h3>Redwood, AI hiring assistant</h3>
+                <p class="sheet-sub">Public surface: product site, privacy policy, careers page</p>
+              </div>
+              <dl class="sheet-meta">
+                <div><dt>Run</dt><dd>0247</dd></div>
+                <div><dt>Date</dt><dd>24 Nov 2026</dd></div>
+                <div><dt>Rubrics</dt><dd>7</dd></div>
+              </dl>
+            </header>
+
+            <p class="sheet-summary"><strong>3 pass, 2 warning, 2 fail.</strong> Four findings need a document, not a rewrite.</p>
+
+            <div class="score">
+              <div class="score-row score-head" aria-hidden="true">
+                <span>Rubric</span><span>Verdict</span><span>Basis</span>
+              </div>
+
+              <details class="score-row score-item">
+                <summary>
+                  <span class="score-code">FTC §5</span>
+                  <span class="verdict verdict-warn">Warning</span>
+                  <span class="score-basis">“Independently bias-audited every year” appears on the careers page with no auditor, date or report named.</span>
+                  <span class="score-caret" aria-hidden="true"></span>
+                </summary>
+                <div class="score-detail">
+                  <p><span class="detail-label">Evidence</span> Careers page, hiring section: <mark>“Independently bias-audited every year.”</mark> No audit summary, auditor name or audit date exists on any of 34 public pages.</p>
+                  <p><span class="detail-label">Fix</span> Publish the audit summary and name the auditor, or reduce the claim to what you can evidence. Substantiation is the finding, not the wording.</p>
+                </div>
+              </details>
+
+              <details class="score-row score-item">
+                <summary>
+                  <span class="score-code">CA ADMT</span>
+                  <span class="verdict verdict-fail">Fail</span>
+                  <span class="score-basis">No pre-use notice or opt-out path for automated screening on the candidate surface.</span>
+                  <span class="score-caret" aria-hidden="true"></span>
+                </summary>
+                <div class="score-detail">
+                  <p><span class="detail-label">Evidence</span> Candidate flow, step 2: screening is described, <mark>no notice is shown before it runs</mark>, and the privacy policy covers general processing only.</p>
+                  <p><span class="detail-label">Fix</span> Add a pre-use notice at the point screening begins, an opt-out route, and an access route for a decision already made.</p>
+                </div>
+              </details>
+
+              <details class="score-row score-item">
+                <summary>
+                  <span class="score-code">CO SB 26-189</span>
+                  <span class="verdict verdict-pass">Pass</span>
+                  <span class="score-basis">Impact assessment summary published; consumer disclosure present at the point of interaction.</span>
+                  <span class="score-caret" aria-hidden="true"></span>
+                </summary>
+                <div class="score-detail">
+                  <p><span class="detail-label">Evidence</span> AI disclosure page: impact assessment summary dated 4 Aug 2026, linked from the product footer, plus a point-of-interaction disclosure on the chat surface.</p>
+                  <p><span class="detail-label">Watch</span> The summary still names the previous model version. Re-date it when the model changes, or the pass becomes a warning at the next run.</p>
+                </div>
+              </details>
+
+              <details class="score-row score-item">
+                <summary>
+                  <span class="score-code">Texas TRAIGA</span>
+                  <span class="verdict verdict-pass">Pass</span>
+                  <span class="score-basis">Prohibited-use statement published and mapped to NIST AI RMF functions.</span>
+                  <span class="score-caret" aria-hidden="true"></span>
+                </summary>
+                <div class="score-detail">
+                  <p><span class="detail-label">Evidence</span> AI policy, sections 3 and 5: disclosed uses, prohibited uses, and a mapping table to Govern, Map, Measure and Manage.</p>
+                  <p><span class="detail-label">Note</span> The mapping names owners but no test dates. A buyer’s reviewer will ask for the dates next.</p>
+                </div>
+              </details>
+
+              <details class="score-row score-item">
+                <summary>
+                  <span class="score-code">NYC LL144</span>
+                  <span class="verdict verdict-warn">Warning</span>
+                  <span class="score-basis">Audit was performed; the required public summary of results is not linked anywhere.</span>
+                  <span class="score-caret" aria-hidden="true"></span>
+                </summary>
+                <div class="score-detail">
+                  <p><span class="detail-label">Evidence</span> Careers page states an annual audit. <mark>No summary of results is published</mark>, and the audit vendor is named only in a blog post from March.</p>
+                  <p><span class="detail-label">Fix</span> Publish the summary of results, including the impact ratio by category, and link it from the careers page next to the claim.</p>
+                </div>
+              </details>
+
+              <details class="score-row score-item">
+                <summary>
+                  <span class="score-code">Illinois HB 3773</span>
+                  <span class="verdict verdict-fail">Fail</span>
+                  <span class="score-basis">No notice to applicants that AI is used in screening, and no accommodation route stated.</span>
+                  <span class="score-caret" aria-hidden="true"></span>
+                </summary>
+                <div class="score-detail">
+                  <p><span class="detail-label">Evidence</span> Application form and careers page: <mark>AI is never mentioned to the applicant</mark>, and the accommodation line refers to interviews only.</p>
+                  <p><span class="detail-label">Fix</span> Add an applicant notice before assessment, describe what the system does, and state how to request an accommodation or a human review.</p>
+                </div>
+              </details>
+
+              <details class="score-row score-item">
+                <summary>
+                  <span class="score-code">India DPDP</span>
+                  <span class="verdict verdict-pass">Pass</span>
+                  <span class="score-basis">Consent notice, purpose statement and grievance contact all present and current.</span>
+                  <span class="score-caret" aria-hidden="true"></span>
+                </summary>
+                <div class="score-detail">
+                  <p><span class="detail-label">Evidence</span> Privacy policy, sections 2 and 7: itemised purposes, consent language, a named grievance officer with a monitored address, updated 12 Aug 2026.</p>
+                  <p><span class="detail-label">Note</span> Cross-border transfer wording is present but generic. It holds for a reviewer, not for a regulator’s request.</p>
+                </div>
+              </details>
+            </div>
+
+            <footer class="sheet-foot">
+              <ul class="legend">
+                <li><span class="legend-mark legend-pass" aria-hidden="true"></span>Pass</li>
+                <li><span class="legend-mark legend-warn" aria-hidden="true"></span>Warning</li>
+                <li><span class="legend-mark legend-fail" aria-hidden="true"></span>Fail</li>
+              </ul>
+              <p class="foot-note">Fictional company. Illustrative output, not a client result.</p>
+            </footer>
+          </div>
+        </div>
+
+        <div class="panel" id="panel-diff" role="tabpanel" aria-labelledby="tab-diff" tabindex="0" hidden>
+          <div class="sheet">
+            <header class="sheet-head">
+              <div>
+                <h3>Three claims that will not survive a buyer read</h3>
+                <p class="sheet-sub">Left: what the site says. Right: what your own record supports.</p>
+              </div>
+              <dl class="sheet-meta">
+                <div><dt>Run</dt><dd>0247</dd></div>
+                <div><dt>Conflicts</dt><dd>3</dd></div>
+                <div><dt>Contradicted</dt><dd>2</dd></div>
+              </dl>
+            </header>
+
+            <ol class="diffs">
+              <li class="diff">
+                <div class="diff-top">
+                  <p class="diff-id">Claim 1</p>
+                  <p class="diff-where">Product page, AI section</p>
+                  <span class="verdict verdict-fail">Contradicted</span>
+                </div>
+                <div class="diff-body">
+                  <div class="diff-side">
+                    <p class="diff-label">What you claim</p>
+                    <blockquote>“Our AI <mark>never sees your personal data</mark>.”</blockquote>
+                  </div>
+                  <div class="diff-side diff-record">
+                    <p class="diff-label">What the record shows</p>
+                    <blockquote>Sub-processor list includes a third-party LLM vendor; retention stated as 30 days.</blockquote>
+                    <p class="diff-src">Privacy policy, sub-processors and retention</p>
+                  </div>
+                </div>
+                <p class="diff-fix"><span>Fix</span> Cut the absolute, or add the vendor and its retention terms to the sub-processor list with a link from the AI section.</p>
+              </li>
+
+              <li class="diff">
+                <div class="diff-top">
+                  <p class="diff-id">Claim 2</p>
+                  <p class="diff-where">Careers page, how we hire</p>
+                  <span class="verdict verdict-warn">Unsupported</span>
+                </div>
+                <div class="diff-body">
+                  <div class="diff-side">
+                    <p class="diff-label">What you claim</p>
+                    <blockquote>“<mark>Independently bias-audited</mark> every year.”</blockquote>
+                  </div>
+                  <div class="diff-side diff-record">
+                    <p class="diff-label">What the record shows</p>
+                    <blockquote>No audit summary, auditor name or audit date published on any public page.</blockquote>
+                    <p class="diff-src">Site-wide search, 0 of 34 pages</p>
+                  </div>
+                </div>
+                <p class="diff-fix"><span>Fix</span> Publish the LL144 summary and name the auditor, or say what was tested internally and against what.</p>
+              </li>
+
+              <li class="diff">
+                <div class="diff-top">
+                  <p class="diff-id">Claim 3</p>
+                  <p class="diff-where">Careers page, how we hire</p>
+                  <span class="verdict verdict-warn">Partial</span>
+                </div>
+                <div class="diff-body">
+                  <div class="diff-side">
+                    <p class="diff-label">What you claim</p>
+                    <blockquote>“<mark>A human reviews every hiring decision</mark>.”</blockquote>
+                  </div>
+                  <div class="diff-side diff-record">
+                    <p class="diff-label">What the record shows</p>
+                    <blockquote>Review is described for rejections only. Screening and ranking carry no review step.</blockquote>
+                    <p class="diff-src">Internal hiring policy, step 2</p>
+                  </div>
+                </div>
+                <p class="diff-fix"><span>Fix</span> State the scope of the review precisely, or extend the review step to screening and update the policy to match.</p>
+              </li>
+            </ol>
+
+            <footer class="sheet-foot">
+              <p class="foot-note">Every finding cites the page and the sentence it came from.</p>
+              <p class="foot-note">Fictional company. Illustrative output.</p>
+            </footer>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="rubrics">
+    <div class="shell">
+      <div class="section-head">
+        <h2>Seven rubrics, scored on the same page.</h2>
+        <p class="section-lede">
+          Each rubric is a fixed checklist of what a reviewer will look for in public artifacts,
+          written as an operational test rather than a legal reading. Silence is a finding: when
+          nothing exists to quote, Aegis returns an explicit disclosure gap.
+        </p>
+      </div>
+
+      <div class="rubric-table">
+        <div class="rubric-head" aria-hidden="true">
+          <span>Code</span><span>Rubric</span><span>What a reviewer looks for</span><span>Artifacts read</span>
+        </div>
+
+        <article class="rubric-row">
+          <p class="rubric-code">FTC §5</p>
+          <div class="rubric-name">
+            <h3>Unfair or deceptive AI claims</h3>
+            <p class="rubric-juris">US federal</p>
+          </div>
+          <p class="rubric-what">Substantiation for every capability claim: “unbiased”, “HIPAA compliant”, “never trains on your data”. Your own site is the exhibit.</p>
+          <p class="rubric-reads">AI product page, security page</p>
+        </article>
+
+        <article class="rubric-row">
+          <p class="rubric-code">CA ADMT</p>
+          <div class="rubric-name">
+            <h3>Automated decision-making</h3>
+            <p class="rubric-juris">California, CCPA regulations</p>
+          </div>
+          <p class="rubric-what">Pre-use notice, opt-out and access rights where automated decisions materially affect people. Consumer surfaces show the gap first.</p>
+          <p class="rubric-reads">Privacy policy, product notices</p>
+        </article>
+
+        <article class="rubric-row">
+          <p class="rubric-code">CO SB 26-189</p>
+          <div class="rubric-name">
+            <h3>Colorado AI Act</h3>
+            <p class="rubric-juris">Colorado</p>
+          </div>
+          <p class="rubric-what">Developer and deployer duties: a risk programme, an impact assessment, and a disclosure at the point of interaction.</p>
+          <p class="rubric-reads">AI disclosure page, assessment summary</p>
+        </article>
+
+        <article class="rubric-row">
+          <p class="rubric-code">Texas TRAIGA</p>
+          <div class="rubric-name">
+            <h3>Responsible AI governance</h3>
+            <p class="rubric-juris">Texas</p>
+          </div>
+          <p class="rubric-what">Disclosed and prohibited uses, plus a tested programme mapped to the NIST AI RMF, which is the posture a regulator expects to see.</p>
+          <p class="rubric-reads">AI policy, acceptable use</p>
+        </article>
+
+        <article class="rubric-row">
+          <p class="rubric-code">NYC LL144</p>
+          <div class="rubric-name">
+            <h3>Automated employment decision tools</h3>
+            <p class="rubric-juris">New York City</p>
+          </div>
+          <p class="rubric-what">An annual independent bias audit and a public summary of results for any tool that screens or ranks candidates.</p>
+          <p class="rubric-reads">Careers page, audit summary</p>
+        </article>
+
+        <article class="rubric-row">
+          <p class="rubric-code">Illinois HB 3773</p>
+          <div class="rubric-name">
+            <h3>AI in employment decisions</h3>
+            <p class="rubric-juris">Illinois, Human Rights Act</p>
+          </div>
+          <p class="rubric-what">Notice before AI is used on an applicant or employee, a plain account of what the system does, and a route to request an accommodation.</p>
+          <p class="rubric-reads">Careers page, applicant notice</p>
+        </article>
+
+        <article class="rubric-row">
+          <p class="rubric-code">India DPDP</p>
+          <div class="rubric-name">
+            <h3>Digital Personal Data Protection</h3>
+            <p class="rubric-juris">India</p>
+          </div>
+          <p class="rubric-what">Consent, notice, purpose limitation and a grievance contact for personal data handled by automated systems, including transfers.</p>
+          <p class="rubric-reads">Privacy policy, grievance page</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="why">
+    <div class="shell">
+      <div class="section-head">
+        <h2>Built to clear one review, not to run a compliance programme.</h2>
+        <p class="section-lede">
+          GRC platforms optimise for continuous posture inside your stack. Outside counsel
+          optimises for legal position. Both are useful, and both are slow to produce the page a
+          buyer is waiting on this week.
+        </p>
+      </div>
+
+      <div class="compare-wrap">
+        <table class="compare">
+          <caption class="sr-only">Soteria compared with a GRC platform and outside counsel</caption>
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr-only">Dimension</span></th>
+              <th scope="col" class="col-us">Soteria with Aegis</th>
+              <th scope="col">GRC platform</th>
+              <th scope="col">Outside counsel</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">First artifact</th>
+              <td class="col-us" data-label="Soteria">One run, one page</td>
+              <td data-label="GRC platform">After a multi-week integration</td>
+              <td data-label="Outside counsel">After intake, conflicts and a retainer</td>
+            </tr>
+            <tr>
+              <th scope="row">Optimised for</th>
+              <td class="col-us" data-label="Soteria">The buyer’s open questions</td>
+              <td data-label="GRC platform">Continuous control posture</td>
+              <td data-label="Outside counsel">Legal position and privilege</td>
+            </tr>
+            <tr>
+              <th scope="row">What comes out</th>
+              <td class="col-us" data-label="Soteria">Quote-level diffs, a scorecard, a red-team log</td>
+              <td data-label="GRC platform">Control status and auditor mappings</td>
+              <td data-label="Outside counsel">Memos, risk letters, redlines</td>
+            </tr>
+            <tr>
+              <th scope="row">What you adopt</th>
+              <td class="col-us" data-label="Soteria">Nothing. It is a report you forward</td>
+              <td data-label="GRC platform">A platform, an owner and a renewal</td>
+              <td data-label="Outside counsel">A relationship you maintain</td>
+            </tr>
+            <tr>
+              <th scope="row">Where it stops</th>
+              <td class="col-us" data-label="Soteria">You need a legal opinion or a certification</td>
+              <td data-label="GRC platform">You need an answer this week</td>
+              <td data-label="Outside counsel">You need evidence, not argument</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="intake" id="request">
+    <div class="shell intake-grid">
+      <div class="intake-copy">
+        <h2>Send the domain and the review you are stuck behind.</h2>
+        <p class="intake-lede">
+          We reply with the scope, the artifacts Aegis will read, and a date. If the review is
+          already scheduled, say so. That sets the order of work.
+        </p>
+        <ul class="intake-list">
+          <li>Public pages only. No system access, no data room, no install.</li>
+          <li>You keep the scorecard, the diff and the red-team log in full.</li>
+          <li>If a question needs a lawyer, we say so instead of answering it.</li>
+        </ul>
+      </div>
+
+      <form class="intake-form" id="requestForm" novalidate>
+        <p class="form-title">Diagnostic request</p>
+        <div class="field-row">
+          <div class="field">
+            <label for="name">Your name</label>
+            <input id="name" name="name" type="text" autocomplete="name" required aria-describedby="name-error" />
+            <p class="field-error" id="name-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="email">Work email</label>
+            <input id="email" name="email" type="email" autocomplete="email" inputmode="email" required aria-describedby="email-error" />
+            <p class="field-error" id="email-error" hidden></p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="domain">Domain to review</label>
+          <input id="domain" name="domain" type="text" inputmode="url" placeholder="company.com" required aria-describedby="domain-error" />
+          <p class="field-error" id="domain-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="blocker">What is blocking the deal</label>
+          <select id="blocker" name="blocker">
+            <option>Security review or vendor questionnaire</option>
+            <option>Procurement or legal review</option>
+            <option>A customer asking for AI disclosures</option>
+            <option>Enterprise pilot go-live</option>
+            <option>Investor diligence</option>
+          </select>
+        </div>
+        <div class="form-foot">
+          <button class="btn btn-mark" type="submit">Request a diagnostic</button>
+          <p class="form-note">Opens your mail client with the details filled in. Nothing is stored on this page.</p>
+        </div>
+        <p class="form-status" id="formStatus" role="status" aria-live="polite" hidden></p>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="shell">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="Soteria, back to top">
+          <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+            <path d="M3.6 3.6h15.2l5.6 5.6v15.2H3.6z" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M18.8 3.6v5.6h5.6" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M17.8 11.4c-.8-.9-2.1-1.5-3.6-1.5-2 0-3.3.9-3.3 2.3 0 1.5 1.4 2 3.5 2.5 2.1.5 3.4 1.2 3.4 2.8 0 1.5-1.5 2.6-3.6 2.6-1.8 0-3.3-.6-4.3-1.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square" />
+          </svg>
+          <span class="brand-word">Soteria</span>
+        </a>
+        <p class="footer-desc">
+          An operational readiness studio for Series A and B AI teams, running the Aegis diagnostic
+          and red-team engine.
+        </p>
+      </div>
+
+      <nav class="footer-col" aria-label="Footer">
+        <h2>Site</h2>
+        <ul>
+          <li><a href="#how">How a run works</a></li>
+          <li><a href="#sample">Sample output</a></li>
+          <li><a href="#rubrics">Rubrics</a></li>
+          <li><a href="#why">Why Soteria</a></li>
+          <li><a href="#request">Request a diagnostic</a></li>
+        </ul>
+      </nav>
+
+      <div class="footer-col">
+        <h2>Rubrics in scope</h2>
+        <ul>
+          <li>FTC §5</li>
+          <li>CA ADMT</li>
+          <li>CO SB 26-189</li>
+          <li>Texas TRAIGA</li>
+          <li>NYC LL144</li>
+          <li>Illinois HB 3773</li>
+          <li>India DPDP</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-legal">
+      <p>
+        Soteria provides operational and buyer-readiness diagnostics. Nothing on this page or in a
+        diagnostic report is legal advice, a legal opinion, or a certification of compliance, and
+        working with us does not create a lawyer and client relationship. Findings describe what
+        public artifacts showed at the time of a run. They are not a statement of law and do not
+        predict how a regulator, auditor or buyer will decide. Where a question turns on law, the
+        answer is your counsel’s to give.
+      </p>
+      <p class="footer-copy">© 2026 Soteria</p>
+    </div>
+  </div>
+</footer>
+
+<script src="app.js" defer></script>
+</body>
+</html>

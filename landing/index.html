@@ -1,0 +1,1380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#0a0709" />
+<title>Soteria — operational readiness for enterprise buyer reviews</title>
+<meta name="description" content="Soteria runs the Aegis diagnostic engine across your public policies, AI disclosures, product claims and hiring pages, and returns a one-page scorecard, claim-vs-policy diffs and a red-team log. Operational readiness diagnostics for Series A and B teams ahead of the January 1, 2027 milestones." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500&display=swap" rel="stylesheet" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230a0709'/%3E%3Cellipse cx='16' cy='16' rx='12' ry='6.5' fill='none' stroke='%23eb7b5c' stroke-width='1.5' transform='rotate(-22 16 16)'/%3E%3Cpath d='M16 8l6 2.4v5.8c0 3.6-2.5 6.5-6 7.7-3.5-1.2-6-4.1-6-7.7V10.4L16 8z' fill='%23120d11' stroke='%23bb8dc1' stroke-width='1.3'/%3E%3C/svg%3E" />
+<style>
+/* ── tokens ──────────────────────────────────────────────────────────── */
+:root {
+  --void: #0a0709;
+  --surface: #120d11;
+  --surface-2: #191218;
+  --surface-3: #211821;
+  --line: rgba(236, 229, 235, 0.11);
+  --line-2: rgba(236, 229, 235, 0.2);
+
+  --ink: #ece5eb;
+  --ink-2: #d3cbd2;
+  --muted: #a89fa7;
+  --faint: #857d84;
+
+  /* lilac: primary, verified, passing */
+  --ocean: #bb8dc1;
+  --ocean-2: #d4aad9;
+  /* coral: attention, deadlines */
+  --fire: #eb7b5c;
+  --fire-2: #f6b6a3;
+  /* red: blocking */
+  --fail: #f03737;
+
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 18px;
+  --r-xl: 24px;
+
+  --max: 1200px;
+  --gutter: clamp(20px, 4vw, 44px);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --serif: 'Newsreader', ui-serif, Georgia, serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+/* ── base ────────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+
+html {
+  background: var(--void);
+  color-scheme: dark;
+  scroll-behavior: smooth;
+  scroll-padding-top: 88px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--void);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16.5px;
+  line-height: 1.62;
+  letter-spacing: -0.006em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+::selection { background: rgba(187, 141, 193, 0.32); color: #fff; }
+
+a { color: inherit; text-decoration: none; }
+img, svg { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; letter-spacing: inherit; color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--ocean-2);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.skip {
+  position: absolute; left: 16px; top: -60px; z-index: 100;
+  background: var(--fire-2); color: #200a06;
+  padding: 10px 16px; border-radius: var(--r-sm); font-weight: 600;
+  transition: top 0.18s var(--ease);
+}
+.skip:focus { top: 14px; }
+
+.wrap { width: 100%; max-width: var(--max); margin-inline: auto; padding-inline: var(--gutter); }
+
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* display type — one family, two sizes, no accent-word tricks */
+h1, h2, h3 { font-family: var(--serif); font-weight: 400; font-optical-sizing: auto; }
+
+h1 {
+  font-size: clamp(2.45rem, 5.6vw, 4.35rem);
+  line-height: 1.02;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: clamp(1.85rem, 3.2vw, 2.7rem);
+  line-height: 1.08;
+  letter-spacing: -0.024em;
+  text-wrap: balance;
+}
+
+h3 {
+  font-size: 1.32rem;
+  line-height: 1.22;
+  letter-spacing: -0.016em;
+}
+
+p { text-wrap: pretty; }
+
+.lede { color: var(--ink-2); font-size: 1.06rem; max-width: 46ch; }
+.body-sm { color: var(--muted); font-size: 0.945rem; max-width: 62ch; }
+
+/* ── section frame ───────────────────────────────────────────────────── */
+.section { padding-block: clamp(56px, 7.5vw, 104px); border-top: 1px solid var(--line); }
+.section-head { display: grid; gap: 14px; margin-bottom: clamp(32px, 4vw, 52px); }
+.rail-label {
+  display: flex; align-items: center; gap: 10px;
+  color: var(--muted); font-size: 0.83rem; font-weight: 500;
+  letter-spacing: 0;
+}
+.rail-label::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+@media (min-width: 900px) {
+  .section-head {
+    grid-template-columns: 220px minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+  .section-head .rail-label::after { display: none; }
+  .section-head .rail-label {
+    padding-top: 9px; border-top: 1px solid var(--line);
+  }
+  .section-head > div { grid-column: 2; }
+}
+
+/* ── header ──────────────────────────────────────────────────────────── */
+.site-header {
+  position: sticky; top: 0; z-index: 50;
+  background: rgba(0, 0, 0, 0.84);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border-bottom: 1px solid var(--line);
+}
+
+.nav { display: flex; align-items: center; gap: 30px; height: 68px; }
+
+.brand { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+.brand .word {
+  font-family: var(--serif); font-size: 1.28rem; letter-spacing: -0.012em; line-height: 1;
+  padding-top: 2px;
+}
+.brand svg { width: 25px; height: 25px; }
+
+.nav-links { display: none; gap: 26px; margin-left: 14px; }
+.nav-links a {
+  font-size: 0.905rem; color: var(--ink-2);
+  padding-block: 6px; border-bottom: 1px solid transparent;
+  transition: color 0.16s, border-color 0.16s;
+}
+.nav-links a:hover { color: var(--ink); border-bottom-color: var(--ocean); }
+
+.nav-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+
+.nav-tag {
+  display: none; align-items: center; gap: 7px;
+  font-family: var(--mono); font-size: 11.5px; color: var(--fire-2);
+  border: 1px solid rgba(235, 123, 92, 0.34);
+  background: rgba(235, 123, 92, 0.08);
+  padding: 4px 9px; border-radius: 999px;
+}
+.nav-tag i { width: 5px; height: 5px; border-radius: 50%; background: var(--fire-2); }
+
+/* mobile menu */
+.menu-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 38px; border-radius: 10px;
+  background: transparent; border: 1px solid var(--line-2); cursor: pointer;
+}
+.menu-btn span { display: block; width: 15px; height: 1.5px; background: var(--ink); position: relative; }
+.menu-btn span::before, .menu-btn span::after {
+  content: ''; position: absolute; left: 0; width: 15px; height: 1.5px;
+  background: var(--ink); transition: transform 0.2s var(--ease), top 0.2s var(--ease);
+}
+.menu-btn span::before { top: -5px; }
+.menu-btn span::after { top: 5px; }
+.menu-btn[aria-expanded='true'] span { background: transparent; }
+.menu-btn[aria-expanded='true'] span::before { top: 0; transform: rotate(45deg); }
+.menu-btn[aria-expanded='true'] span::after { top: 0; transform: rotate(-45deg); }
+
+.mobile-menu { display: none; border-bottom: 1px solid var(--line); background: var(--void); }
+.mobile-menu[data-open='true'] { display: block; }
+.mobile-menu ul { list-style: none; padding: 8px var(--gutter) 20px; display: grid; }
+.mobile-menu a {
+  display: block; padding: 13px 0; font-size: 1rem; color: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+}
+.mobile-menu .btn { margin-top: 16px; justify-content: center; }
+
+@media (min-width: 880px) {
+  .nav-links { display: flex; }
+  .nav-tag { display: inline-flex; }
+  .menu-btn, .mobile-menu { display: none !important; }
+}
+
+/* ── buttons ─────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 11px 18px; border-radius: 10px;
+  font-size: 0.925rem; font-weight: 500; letter-spacing: -0.003em;
+  border: 1px solid transparent; cursor: pointer;
+  transition: background 0.16s, border-color 0.16s, color 0.16s, transform 0.16s var(--ease);
+}
+.btn:active { transform: translateY(1px); }
+
+.btn-primary { background: var(--ocean); color: #170f18; border-color: #cba4d1; }
+.btn-primary:hover { background: var(--ocean-2); border-color: var(--ocean-2); }
+
+.btn-ghost { background: transparent; color: var(--ink); border-color: var(--line-2); }
+.btn-ghost:hover { border-color: var(--ocean); color: var(--ocean-2); background: rgba(187, 141, 193, 0.06); }
+
+.btn-sm { padding: 8px 14px; font-size: 0.875rem; }
+
+/* ── hero ────────────────────────────────────────────────────────────── */
+.hero { position: relative; padding-block: clamp(52px, 7vw, 96px) clamp(56px, 7vw, 92px); }
+.hero::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(52% 46% at 76% 26%, rgba(187, 141, 193, 0.09), transparent 68%);
+}
+.hero .wrap { position: relative; }
+
+.hero-grid { display: grid; gap: clamp(36px, 5vw, 60px); align-items: start; }
+@media (min-width: 1000px) {
+  .hero-grid { grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr); gap: 64px; }
+}
+
+.hero h1 { margin-bottom: 22px; }
+.hero .lede { margin-bottom: 30px; max-width: 44ch; }
+.hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 34px; }
+
+.hero-facts {
+  display: grid; gap: 0; max-width: 560px;
+  border-top: 1px solid var(--line);
+}
+.hero-facts div {
+  display: flex; align-items: baseline; gap: 12px;
+  padding: 11px 0; border-bottom: 1px solid var(--line);
+  font-size: 0.9rem; color: var(--muted);
+}
+.hero-facts b { color: var(--ink-2); font-weight: 500; }
+
+/* the specimen — the one loud object */
+.specimen {
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xl);
+  padding: 20px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 60px 100px -50px rgba(0, 0, 0, 0.95);
+  corner-shape: squircle;
+}
+
+.spec-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-bottom: 14px; border-bottom: 1px solid var(--line);
+}
+.spec-top .mono { color: var(--faint); }
+.spec-chip {
+  font-family: var(--mono); font-size: 10.5px; color: var(--fire-2);
+  border: 1px solid rgba(235, 123, 92, 0.36); background: rgba(235, 123, 92, 0.08);
+  padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+}
+
+.spec-subject { padding: 16px 0 14px; border-bottom: 1px solid var(--line); }
+.spec-subject strong { display: block; font-size: 0.95rem; font-weight: 500; margin-bottom: 3px; }
+.spec-subject span { font-size: 0.815rem; color: var(--faint); }
+
+.spec-rows { list-style: none; padding: 4px 0 0; }
+.spec-rows li {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px;
+  padding: 9px 0; border-bottom: 1px solid rgba(236, 229, 235, 0.06);
+}
+.spec-rows .code { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+.spec-rows .code small { display: block; font-family: var(--sans); font-size: 11.5px; color: var(--faint); letter-spacing: 0; }
+
+.verdict {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.02em;
+}
+.verdict i { width: 7px; height: 7px; border-radius: 2px; flex: none; }
+.verdict[data-v='pass'] { color: var(--ocean-2); }
+.verdict[data-v='pass'] i { background: var(--ocean); }
+.verdict[data-v='warn'] { color: var(--fire-2); }
+.verdict[data-v='warn'] i { background: var(--fire); }
+.verdict[data-v='fail'] { color: var(--fail); }
+.verdict[data-v='fail'] i { background: var(--fail); }
+
+.spec-bar { display: flex; gap: 3px; height: 4px; margin: 16px 0 12px; }
+.spec-bar span { border-radius: 2px; }
+.spec-bar .b-pass { background: var(--ocean); flex: 3; }
+.spec-bar .b-warn { background: var(--fire); flex: 2; }
+.spec-bar .b-fail { background: var(--fail); flex: 2; }
+
+.spec-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.spec-foot .mono { color: var(--muted); }
+.spec-foot a { font-size: 0.8rem; color: var(--ocean-2); border-bottom: 1px solid rgba(212, 170, 217, 0.35); }
+.spec-foot a:hover { border-bottom-color: var(--ocean-2); }
+
+/* ── wedge ───────────────────────────────────────────────────────────── */
+.wedge { list-style: none; padding: 0; border-top: 1px solid var(--line); }
+.wedge > li {
+  display: grid; gap: 10px 28px;
+  padding: clamp(24px, 3vw, 34px) 0;
+  border-bottom: 1px solid var(--line);
+}
+.wedge .idx {
+  font-family: var(--mono); font-size: 12px; color: var(--fire-2);
+  letter-spacing: 0.04em; padding-top: 7px;
+}
+.wedge h3 { max-width: 22ch; }
+.wedge p { color: var(--muted); font-size: 0.955rem; max-width: 58ch; }
+.wedge .out { padding-top: 3px; }
+.wedge .out dt {
+  font-size: 11.5px; color: var(--faint); font-weight: 500; margin-bottom: 3px;
+}
+.wedge .out dd { margin: 0; font-family: var(--mono); font-size: 12px; color: var(--ink-2); line-height: 1.7; }
+
+@media (min-width: 780px) {
+  .wedge > li { grid-template-columns: 52px minmax(0, 1fr) 210px; }
+}
+
+/* ── rubric matrix ───────────────────────────────────────────────────── */
+.rubrics { display: grid; gap: 12px; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.rubric {
+  grid-column: span 12;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 20px 20px 22px;
+  display: flex; flex-direction: column; gap: 9px;
+  transition: border-color 0.18s, background 0.18s;
+  corner-shape: squircle;
+}
+.rubric:hover { border-color: var(--line-2); background: var(--surface-2); }
+.rubric .code {
+  font-family: var(--mono); font-size: 11.5px; color: var(--ocean-2); letter-spacing: 0.01em;
+}
+.rubric h3 { font-size: 1.22rem; }
+.rubric .juris { font-size: 11.5px; color: var(--faint); margin-top: -4px; }
+.rubric p { font-size: 0.895rem; color: var(--muted); line-height: 1.6; }
+
+@media (min-width: 620px) { .rubric { grid-column: span 6; } }
+@media (min-width: 1000px) {
+  .rubric { grid-column: span 4; }
+  .rubric.wide { grid-column: span 6; }
+}
+
+/* ── comparison ──────────────────────────────────────────────────────── */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+.compare { width: 100%; border-collapse: collapse; text-align: left; }
+.compare caption { text-align: left; font-size: 0.87rem; color: var(--faint); padding-bottom: 14px; }
+.compare th, .compare td {
+  padding: 16px 18px; vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem; font-weight: 400; color: var(--muted);
+}
+.compare thead th {
+  font-family: var(--sans); font-size: 0.83rem; font-weight: 500;
+  color: var(--ink); padding-block: 12px;
+  border-bottom: 1px solid var(--line-2);
+}
+.compare tbody th {
+  color: var(--ink-2); font-weight: 500; width: 22%;
+  font-size: 0.87rem;
+}
+.compare th[scope='row'] { white-space: normal; }
+.compare .col-us { color: var(--ink); background: rgba(187, 141, 193, 0.055); }
+.compare thead .col-us {
+  color: var(--ocean-2);
+  box-shadow: inset 0 2px 0 var(--ocean);
+}
+.compare td.col-us { border-left: 1px solid rgba(187, 141, 193, 0.16); border-right: 1px solid rgba(187, 141, 193, 0.16); }
+
+@media (max-width: 760px) {
+  .compare, .compare tbody, .compare tr, .compare td, .compare th { display: block; width: 100%; }
+  .compare thead { display: none; }
+  .compare tbody tr {
+    padding: 4px 0 14px; border-bottom: 1px solid var(--line-2);
+    display: grid; gap: 0;
+  }
+  .compare tbody th {
+    border-bottom: 0; padding: 14px 0 2px; color: var(--ink);
+    font-family: var(--serif); font-size: 1rem;
+  }
+  .compare td {
+    border-bottom: 0; padding: 6px 0;
+    display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px;
+  }
+  .compare td::before {
+    content: attr(data-label);
+    font-family: var(--mono); font-size: 10.5px; color: var(--faint);
+    padding-top: 3px; letter-spacing: 0.02em;
+  }
+  .compare .col-us {
+    background: none; border: 0;
+    padding-left: 10px; border-left: 2px solid var(--ocean);
+  }
+}
+
+/* ── sample output ───────────────────────────────────────────────────── */
+.tabs { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r); background: rgba(255, 255, 255, 0.02); }
+.tabs button {
+  border: 0; background: transparent; cursor: pointer;
+  padding: 7px 14px; border-radius: 9px;
+  font-size: 0.865rem; color: var(--muted);
+  transition: background 0.16s, color 0.16s;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected='true'] { background: var(--surface-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+
+.panels { margin-top: 22px; }
+.panel[hidden] { display: none; }
+
+.sheet {
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xl);
+  padding: clamp(18px, 2.6vw, 30px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 50px 90px -60px rgba(0, 0, 0, 0.95);
+  corner-shape: squircle;
+}
+
+.sheet-head {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+  gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--line-2);
+}
+.sheet-head .mono { color: var(--faint); line-height: 1.9; text-align: right; }
+.sheet-head h3 { font-size: 1.45rem; margin-bottom: 3px; }
+.sheet-head .kicker { font-family: var(--mono); font-size: 11px; color: var(--ocean-2); margin-bottom: 6px; }
+
+.sheet-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 12px 0; border-bottom: 1px solid var(--line);
+  font-size: 0.85rem; color: var(--muted);
+}
+.sep { width: 1px; height: 11px; background: var(--line-2); flex: none; }
+
+.score { width: 100%; border-collapse: collapse; text-align: left; }
+.score th {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 400;
+  color: var(--faint); letter-spacing: 0.03em;
+  padding: 12px 10px; border-bottom: 1px solid var(--line);
+}
+.score th:first-child, .score td:first-child { padding-left: 0; }
+.score th:last-child, .score td:last-child { padding-right: 0; }
+.score td {
+  padding: 12px 10px; border-bottom: 1px solid var(--line);
+  font-size: 0.865rem; color: var(--muted); vertical-align: top;
+}
+.score td.rc { color: var(--ink); font-family: var(--mono); font-size: 11.5px; white-space: nowrap; }
+.score td.rd { color: var(--muted); }
+.score tr:last-child td { border-bottom: 0; }
+
+.sheet-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; padding-top: 16px; margin-top: 4px; border-top: 1px solid var(--line-2);
+}
+.sheet-foot .mono { color: var(--muted); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 14px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--faint); font-family: var(--mono); }
+.legend i { width: 6px; height: 6px; border-radius: 2px; }
+.legend .l-pass i { background: var(--ocean); }
+.legend .l-warn i { background: var(--fire); }
+.legend .l-fail i { background: var(--fail); }
+
+@media (max-width: 660px) {
+  .score thead { display: none; }
+  .score tbody tr {
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 12px;
+    padding: 13px 0; border-bottom: 1px solid var(--line);
+  }
+  .score td { border: 0; padding: 0; }
+  .score td.rc { grid-column: 1; }
+  .score td.rd { grid-column: 1; font-size: 0.815rem; }
+  .score td.vd { grid-column: 2; grid-row: 1; justify-self: end; }
+  .sheet-head .mono { text-align: left; }
+}
+
+/* diff */
+.diffs { list-style: none; padding: 0; display: grid; gap: 14px; }
+.diff {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: rgba(255, 255, 255, 0.014);
+  overflow: hidden;
+}
+.diff-top {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  padding: 11px 16px; border-bottom: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.018);
+}
+.diff-top .mono { color: var(--faint); }
+.diff-top .tag {
+  margin-left: auto; font-family: var(--mono); font-size: 10.5px;
+  padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+}
+.tag[data-v='fail'] { color: var(--fail); background: rgba(240, 55, 55, 0.1); border: 1px solid rgba(240, 55, 55, 0.28); }
+.tag[data-v='warn'] { color: var(--fire-2); background: rgba(235, 123, 92, 0.1); border: 1px solid rgba(235, 123, 92, 0.3); }
+.tag[data-v='pass'] { color: var(--ocean-2); background: rgba(187, 141, 193, 0.1); border: 1px solid rgba(187, 141, 193, 0.3); }
+
+.diff-body { display: grid; }
+@media (min-width: 720px) { .diff-body { grid-template-columns: 1fr 1fr; } }
+.diff-side { padding: 16px; }
+.diff-side + .diff-side { border-top: 1px solid var(--line); }
+@media (min-width: 720px) { .diff-side + .diff-side { border-top: 0; border-left: 1px solid var(--line); } }
+.diff-side dt { font-family: var(--mono); font-size: 10.5px; color: var(--faint); margin-bottom: 7px; letter-spacing: 0.03em; }
+.diff-side dd { margin: 0; }
+.diff-side blockquote {
+  font-family: var(--serif); font-size: 1.05rem; line-height: 1.42;
+  color: var(--ink-2); margin: 0 0 8px;
+}
+.diff-side .src { font-size: 0.775rem; color: var(--faint); }
+.diff-side.record blockquote { color: var(--ink); }
+
+.remedy {
+  display: flex; gap: 9px; align-items: baseline;
+  padding: 12px 16px; border-top: 1px solid var(--line);
+  background: rgba(187, 141, 193, 0.035);
+  font-size: 0.855rem; color: var(--ink-2);
+}
+.remedy b {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 400;
+  color: var(--ocean-2); white-space: nowrap; padding-top: 2px;
+}
+
+/* ── contact ─────────────────────────────────────────────────────────── */
+.contact { display: grid; gap: clamp(30px, 4vw, 56px); align-items: start; }
+@media (min-width: 920px) { .contact { grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); } }
+
+.contact-copy h2 { margin-bottom: 16px; }
+.contact-copy .lede { margin-bottom: 24px; }
+.contact-list { list-style: none; padding: 0; display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 18px; }
+.contact-list li { display: flex; gap: 10px; font-size: 0.9rem; color: var(--muted); }
+.contact-list li::before {
+  content: ''; width: 6px; height: 6px; margin-top: 8px; flex: none;
+  border-radius: 2px; background: var(--ocean);
+}
+
+.form {
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xl);
+  padding: clamp(20px, 3vw, 30px);
+  corner-shape: squircle;
+}
+.fields { display: grid; gap: 16px; }
+@media (min-width: 620px) { .fields .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } }
+
+.field { display: grid; gap: 6px; }
+.field label { font-size: 0.83rem; color: var(--ink-2); font-weight: 500; }
+.field input, .field select {
+  width: 100%; background: #0d090c;
+  border: 1px solid var(--line-2); border-radius: 10px;
+  padding: 11px 13px; font-size: 0.92rem; color: var(--ink);
+  transition: border-color 0.16s, background 0.16s;
+}
+.field input::placeholder { color: #6f646d; }
+.field input:hover, .field select:hover { border-color: rgba(236, 229, 235, 0.3); }
+.field input:focus, .field select:focus { border-color: var(--ocean); background: #140f13; }
+.field select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2394a29c' stroke-width='1.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 13px center; padding-right: 34px; }
+
+.form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 20px; }
+.form-note { font-size: 0.79rem; color: var(--faint); max-width: 32ch; line-height: 1.5; }
+
+.form-status {
+  margin-top: 16px; padding: 12px 14px; border-radius: 10px;
+  font-size: 0.86rem; line-height: 1.55;
+  border: 1px solid rgba(187, 141, 193, 0.3);
+  background: rgba(187, 141, 193, 0.08); color: var(--ink-2);
+}
+.form-status[hidden] { display: none; }
+
+/* ── footer ──────────────────────────────────────────────────────────── */
+.site-footer { border-top: 1px solid var(--line); padding-block: 48px 34px; background: linear-gradient(#0a0709, #080506); }
+.foot-grid { display: grid; gap: 34px; }
+@media (min-width: 820px) { .foot-grid { grid-template-columns: 1.5fr 1fr 1fr; gap: 48px; } }
+.foot-brand p { font-size: 0.88rem; color: var(--muted); max-width: 32ch; margin-top: 12px; }
+.foot-col h3 {
+  font-family: var(--sans); font-size: 0.79rem; font-weight: 500;
+  color: var(--faint); margin-bottom: 12px;
+}
+.foot-col ul { list-style: none; padding: 0; display: grid; gap: 8px; }
+.foot-col a { font-size: 0.875rem; color: var(--ink-2); }
+.foot-col a:hover { color: var(--ocean-2); }
+
+.disclaimer {
+  margin-top: 40px; padding-top: 22px; border-top: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between;
+  align-items: flex-start;
+}
+.disclaimer p { font-size: 0.79rem; color: var(--faint); line-height: 1.65; max-width: 78ch; }
+.disclaimer .mono { color: var(--faint); white-space: nowrap; }
+
+/* ── motion: one entry, nothing scattered ────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal { opacity: 0; transform: translateY(10px); animation: settle 0.7s var(--ease) forwards; }
+  .spec-rows li { opacity: 0; transform: translateY(6px); animation: settle 0.5s var(--ease) forwards; }
+  .spec-rows li:nth-child(1) { animation-delay: 0.1s; }
+  .spec-rows li:nth-child(2) { animation-delay: 0.15s; }
+  .spec-rows li:nth-child(3) { animation-delay: 0.2s; }
+  .spec-rows li:nth-child(4) { animation-delay: 0.25s; }
+  .spec-rows li:nth-child(5) { animation-delay: 0.3s; }
+  .spec-rows li:nth-child(6) { animation-delay: 0.35s; }
+  .spec-rows li:nth-child(7) { animation-delay: 0.4s; }
+  .reveal:nth-child(2) { animation-delay: 0.08s; }
+  .panel { animation: fade 0.28s var(--ease); }
+  @keyframes settle { to { opacity: 1; transform: none; } }
+  @keyframes fade { from { opacity: 0.4; } to { opacity: 1; } }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="Soteria, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <ellipse cx="16" cy="16" rx="13.4" ry="7.2" fill="none" stroke="url(#ring)" stroke-width="1.4" transform="rotate(-22 16 16)" />
+        <defs>
+          <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#f6b6a3" /><stop offset="0.55" stop-color="#eb7b5c" /><stop offset="1" stop-color="#bb8dc1" />
+          </linearGradient>
+        </defs>
+        <path d="M16 6.6l7 2.8v6.7c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V9.4l7-2.8z" fill="#120d11" stroke="#d3cbd2" stroke-width="1.3" stroke-linejoin="round" />
+        <path d="M12.6 16.1l2.5 2.5 4.5-4.9" fill="none" stroke="#f6b6a3" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span class="word">Soteria</span>
+    </a>
+
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#wedge">How it works</a>
+      <a href="#rubrics">Rubrics</a>
+      <a href="#compare">vs. GRC</a>
+      <a href="#sample">Sample output</a>
+    </nav>
+
+    <div class="nav-actions">
+      <span class="nav-tag"><i aria-hidden="true"></i>Jan 1, 2027</span>
+      <a class="btn btn-primary btn-sm" href="#request">Request a diagnostic</a>
+      <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="mobileMenu" aria-label="Open menu">
+        <span></span>
+      </button>
+    </div>
+  </div>
+
+  <div class="mobile-menu" id="mobileMenu" data-open="false">
+    <ul>
+      <li><a href="#wedge">How it works</a></li>
+      <li><a href="#rubrics">Rubrics</a></li>
+      <li><a href="#compare">vs. GRC and law firms</a></li>
+      <li><a href="#sample">Sample output</a></li>
+      <li><a class="btn btn-primary" href="#request">Request a diagnostic</a></li>
+    </ul>
+  </div>
+</header>
+
+<main id="main">
+  <!-- hero -->
+  <section class="hero" id="top">
+    <div class="wrap hero-grid">
+      <div>
+        <h1 class="reveal">Enterprise buyers don’t wait for your legal calendar.</h1>
+        <p class="lede reveal">
+          Soteria runs the Aegis engine across the artifacts a buyer actually reads — public
+          policies, AI disclosures, product claims, hiring pages — and hands back a one-page
+          scorecard, a claim-versus-policy diff, and a red-team log. Days, not quarters, and
+          ahead of the January 1, 2027 milestones.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#request">Request a diagnostic</a>
+          <a class="btn btn-ghost" href="#sample">See the sample scorecard</a>
+        </div>
+
+        <div class="hero-facts">
+          <div><b>Seven rubrics</b> across US federal, five states and India</div>
+          <div><b>Public artifacts only</b> — no agent, no system access, no data room</div>
+          <div><b>Diagnostic, not a certification</b> — every finding quotes your own words</div>
+        </div>
+      </div>
+
+      <aside class="specimen reveal" aria-label="Example Aegis readiness report">
+        <div class="spec-top">
+          <span class="mono">Aegis / readiness</span>
+          <span class="spec-chip">Buyer review</span>
+        </div>
+
+        <div class="spec-subject">
+          <strong>Redwood — AI hiring assistant</strong>
+          <span>Reviewed 24 Nov 2026, from the privacy policy, careers page and product AI page</span>
+        </div>
+
+        <ul class="spec-rows">
+          <li><span class="code">FTC §5<small>Claims substantiation</small></span><span class="verdict" data-v="warn"><i></i>Warning</span></li>
+          <li><span class="code">CA ADMT<small>California automated decisions</small></span><span class="verdict" data-v="fail"><i></i>Fail</span></li>
+          <li><span class="code">CO SB 26-189<small>Colorado AI Act</small></span><span class="verdict" data-v="pass"><i></i>Pass</span></li>
+          <li><span class="code">Texas TRAIGA<small>Texas AI governance</small></span><span class="verdict" data-v="pass"><i></i>Pass</span></li>
+          <li><span class="code">NYC LL144<small>Bias audit disclosure</small></span><span class="verdict" data-v="warn"><i></i>Warning</span></li>
+          <li><span class="code">Illinois HB 3773<small>AI in employment</small></span><span class="verdict" data-v="fail"><i></i>Fail</span></li>
+          <li><span class="code">India DPDP<small>Consent and notice</small></span><span class="verdict" data-v="pass"><i></i>Pass</span></li>
+        </ul>
+
+        <div class="spec-bar" role="img" aria-label="Three rubrics clear, two on watch, two blocking">
+          <span class="b-pass"></span><span class="b-warn"></span><span class="b-fail"></span>
+        </div>
+        <div class="spec-foot">
+          <span class="mono">3 clear / 2 watch / 2 blockers</span>
+          <a href="#sample">Open the full run</a>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- the wedge -->
+  <section class="section" id="wedge">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="rail-label">The wedge</p>
+        <div>
+          <h2>Three artifacts per run, in the order procurement consumes them.</h2>
+          <p class="body-sm" style="margin-top: 14px;">
+            Aegis doesn’t sell a dashboard you have to keep fed. Each run produces the three
+            documents that actually move a deal: something a reviewer can score, something that
+            catches your own marketing in a contradiction, and something that survives an
+            adversarial read.
+          </p>
+        </div>
+      </div>
+
+      <ol class="wedge">
+        <li>
+          <span class="idx">01</span>
+          <div>
+            <h3>1-page scorecards</h3>
+            <p>
+              Every rubric scored Pass, Warning or Fail with the evidence line that decided it.
+              One page, readable by a reviewer who knows nothing about your company, safe to
+              forward into a security questionnaire thread.
+            </p>
+          </div>
+          <dl class="out">
+            <dt>You get</dt>
+            <dd>Scorecard PDF<br />Workspace page<br />Evidence quotes</dd>
+          </dl>
+        </li>
+        <li>
+          <span class="idx">02</span>
+          <div>
+            <h3>Claim-versus-policy diffs</h3>
+            <p>
+              Your published claim on one side, your own policy text on the other, with the
+              sentence that either supports it or contradicts it. This is where AI-washing
+              findings come from — the gap between what marketing says and what the record does.
+            </p>
+          </div>
+          <dl class="out">
+            <dt>You get</dt>
+            <dd>Quote pairs<br />Contradiction verdict<br />Rewritten claim options</dd>
+          </dl>
+        </li>
+        <li>
+          <span class="idx">03</span>
+          <div>
+            <h3>Red-teaming</h3>
+            <p>
+              Adversarial prompts pushed at your disclosure text and product surface, logged with
+              severity, the exact reproduction, and the remediation that closes it — before a
+              buyer’s security team finds the same gap at the worst possible moment.
+            </p>
+          </div>
+          <dl class="out">
+            <dt>You get</dt>
+            <dd>Finding log<br />Severity and repro<br />Closure notes</dd>
+          </dl>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- rubrics -->
+  <section class="section" id="rubrics">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="rail-label">Coverage</p>
+        <div>
+          <h2>Seven rubrics, one scorecard.</h2>
+          <p class="body-sm" style="margin-top: 14px;">
+            Each rubric is a fixed checklist of what a reviewer will look for in your public
+            artifacts, written as an operational test rather than a legal reading. Aegis returns
+            an explicit disclosure gap when nothing exists to quote — silence is a finding.
+          </p>
+        </div>
+      </div>
+
+      <div class="rubrics">
+        <article class="rubric wide">
+          <span class="code">FTC §5</span>
+          <h3>Unfair or deceptive AI claims</h3>
+          <p class="juris">US federal</p>
+          <p>Claims that outrun their evidence. “Unbiased”, “HIPAA compliant”, “never trains on your data” — substantiation is the finding, and your own site is the exhibit.</p>
+        </article>
+
+        <article class="rubric wide">
+          <span class="code">CA ADMT</span>
+          <h3>California automated decision-making</h3>
+          <p class="juris">California, CCPA regulations</p>
+          <p>Pre-use notice, opt-out, and access rights where automated decisions materially affect people. Consumer-facing surfaces are where this shows up first.</p>
+        </article>
+
+        <article class="rubric">
+          <span class="code">CO SB 26-189</span>
+          <h3>Colorado AI Act</h3>
+          <p class="juris">Colorado</p>
+          <p>Developer and deployer duties: risk programme, impact assessments, and disclosure at the point of interaction.</p>
+        </article>
+
+        <article class="rubric">
+          <span class="code">Texas TRAIGA</span>
+          <h3>Texas Responsible AI Governance</h3>
+          <p class="juris">Texas</p>
+          <p>Disclosed and prohibited uses, plus a tested programme mapped to NIST AI RMF as the posture a regulator expects to see.</p>
+        </article>
+
+        <article class="rubric">
+          <span class="code">NYC LL144</span>
+          <h3>Automated employment decision tools</h3>
+          <p class="juris">New York City</p>
+          <p>Annual independent bias audit with a public summary of results. Hiring pages are the artifact reviewers ask for by name.</p>
+        </article>
+
+        <article class="rubric wide">
+          <span class="code">Illinois HB 3773</span>
+          <h3>AI in employment decisions</h3>
+          <p class="juris">Illinois, Human Rights Act amendment</p>
+          <p>Notice to employees and applicants before AI is used on them, a documented account of what the system does, and a route to request an accommodation.</p>
+        </article>
+
+        <article class="rubric wide">
+          <span class="code">India DPDP</span>
+          <h3>Digital Personal Data Protection</h3>
+          <p class="juris">India</p>
+          <p>Consent, notice, purpose limitation, and grievance contact for personal data processed by automated systems — including what crosses borders.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- comparison -->
+  <section class="section" id="compare">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="rail-label">Why Soteria</p>
+        <div>
+          <h2>Built to unblock a deal, not to run a compliance programme.</h2>
+          <p class="body-sm" style="margin-top: 14px;">
+            GRC platforms optimise for continuous posture inside your stack. Outside counsel
+            optimises for legal position. Both are useful, and both are slow to produce the one
+            page a buyer is waiting on.
+          </p>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="compare">
+          <caption>How a Soteria diagnostic compares to the two alternatives a Series A/B team usually has.</caption>
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr-only">Dimension</span></th>
+              <th scope="col" class="col-us">Soteria + Aegis</th>
+              <th scope="col">Legacy GRC suite</th>
+              <th scope="col">Outside counsel</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Time to first artifact</th>
+              <td class="col-us" data-label="Soteria">One run, one page</td>
+              <td data-label="GRC">After a multi-week integration</td>
+              <td data-label="Counsel">After intake, conflicts, and a retainer</td>
+            </tr>
+            <tr>
+              <th scope="row">Optimised for</th>
+              <td class="col-us" data-label="Soteria">Closing the buyer review</td>
+              <td data-label="GRC">Continuous control posture</td>
+              <td data-label="Counsel">Legal position and privilege</td>
+            </tr>
+            <tr>
+              <th scope="row">What comes out</th>
+              <td class="col-us" data-label="Soteria">Quote-level diffs, a scorecard, a red-team log</td>
+              <td data-label="GRC">Control status and auditor mappings</td>
+              <td data-label="Counsel">Memos, risk letters, redlines</td>
+            </tr>
+            <tr>
+              <th scope="row">Scope</th>
+              <td class="col-us" data-label="Soteria">Seven rubrics, public artifacts only</td>
+              <td data-label="GRC">A whole-company controls catalogue</td>
+              <td data-label="Counsel">Whatever the engagement covers</td>
+            </tr>
+            <tr>
+              <th scope="row">What you adopt</th>
+              <td class="col-us" data-label="Soteria">Nothing. It is a report you hand over</td>
+              <td data-label="GRC">A platform, an owner, and a renewal</td>
+              <td data-label="Counsel">A relationship you maintain</td>
+            </tr>
+            <tr>
+              <th scope="row">When it stops being the right tool</th>
+              <td class="col-us" data-label="Soteria">You need a legal opinion, a certification, or a controlled environment</td>
+              <td data-label="GRC">You need a buyer-ready answer this week</td>
+              <td data-label="Counsel">You need evidence, not argument</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- sample output -->
+  <section class="section" id="sample">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="rail-label">Sample output</p>
+        <div>
+          <h2>The whole deliverable, at real length.</h2>
+          <p class="body-sm" style="margin-top: 14px;">
+            This is a complete run against a fictional hiring product: seven rubrics, three
+            claim conflicts, and remediation written as instructions rather than advice.
+          </p>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Sample output">
+        <button role="tab" id="tab-score" aria-controls="panel-score" aria-selected="true">Readiness scorecard</button>
+        <button role="tab" id="tab-diff" aria-controls="panel-diff" aria-selected="false">Claim-vs-policy diff</button>
+      </div>
+
+      <div class="panels">
+        <div class="panel" id="panel-score" role="tabpanel" aria-labelledby="tab-score" tabindex="0">
+          <div class="sheet">
+            <div class="sheet-head">
+              <div>
+                <p class="kicker">Aegis readiness scorecard</p>
+                <h3>Redwood — AI hiring assistant</h3>
+                <p style="font-size: 0.85rem; color: var(--faint);">Public surface: product site, privacy policy, careers page</p>
+              </div>
+              <div class="mono">
+                Run 2026-11-24<br />
+                7 rubrics<br />
+                Scope 6 domains
+              </div>
+            </div>
+
+            <div class="sheet-meta">
+              <span>Reviewer summary</span>
+              <span class="sep" aria-hidden="true"></span>
+              <span>3 clear, 2 on watch, 2 blocking</span>
+              <span class="sep" aria-hidden="true"></span>
+              <span>4 findings need a document, not a rewrite</span>
+            </div>
+
+            <table class="score">
+              <caption class="sr-only">Rubric results for the sample run</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Rubric</th>
+                  <th scope="col">Verdict</th>
+                  <th scope="col">Basis</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="rc">FTC §5</td>
+                  <td class="vd"><span class="verdict" data-v="warn"><i></i>Warning</span></td>
+                  <td class="rd">“Bias-audited annually” appears on the careers page with no published audit or auditor named.</td>
+                </tr>
+                <tr>
+                  <td class="rc">CA ADMT</td>
+                  <td class="vd"><span class="verdict" data-v="fail"><i></i>Fail</span></td>
+                  <td class="rd">No pre-use notice or opt-out path for automated screening on the candidate surface.</td>
+                </tr>
+                <tr>
+                  <td class="rc">CO SB 26-189</td>
+                  <td class="vd"><span class="verdict" data-v="pass"><i></i>Pass</span></td>
+                  <td class="rd">Impact assessment summary published; consumer disclosure present at point of interaction.</td>
+                </tr>
+                <tr>
+                  <td class="rc">Texas TRAIGA</td>
+                  <td class="vd"><span class="verdict" data-v="pass"><i></i>Pass</span></td>
+                  <td class="rd">Prohibited-use statement published and mapped to NIST AI RMF functions.</td>
+                </tr>
+                <tr>
+                  <td class="rc">NYC LL144</td>
+                  <td class="vd"><span class="verdict" data-v="warn"><i></i>Warning</span></td>
+                  <td class="rd">Audit was performed; the required public summary of results is not linked anywhere.</td>
+                </tr>
+                <tr>
+                  <td class="rc">Illinois HB 3773</td>
+                  <td class="vd"><span class="verdict" data-v="fail"><i></i>Fail</span></td>
+                  <td class="rd">No notice to applicants that AI is used in screening, and no accommodation route stated.</td>
+                </tr>
+                <tr>
+                  <td class="rc">India DPDP</td>
+                  <td class="vd"><span class="verdict" data-v="pass"><i></i>Pass</span></td>
+                  <td class="rd">Consent notice, purpose statement, and grievance contact all present and current.</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="sheet-foot">
+              <div class="legend">
+                <span class="l-pass"><i></i>Pass</span>
+                <span class="l-warn"><i></i>Warning</span>
+                <span class="l-fail"><i></i>Fail</span>
+              </div>
+              <span class="mono">Fictional company, illustrative output</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" id="panel-diff" role="tabpanel" aria-labelledby="tab-diff" tabindex="0" hidden>
+          <div class="sheet">
+            <div class="sheet-head">
+              <div>
+                <p class="kicker">Aegis claim-vs-policy diff</p>
+                <h3>Three claims that will not survive a buyer read</h3>
+                <p style="font-size: 0.85rem; color: var(--faint);">Left: what the site says. Right: what your own record supports.</p>
+              </div>
+              <div class="mono">
+                Run 2026-11-24<br />
+                3 conflicts<br />
+                2 contradictions
+              </div>
+            </div>
+
+            <ol class="diffs" style="margin-top: 18px;">
+              <li class="diff">
+                <div class="diff-top">
+                  <span class="mono">Claim 1</span>
+                  <span class="sep" aria-hidden="true"></span>
+                  <span class="mono">Product page</span>
+                  <span class="tag" data-v="fail">Contradicted</span>
+                </div>
+                <div class="diff-body">
+                  <div class="diff-side">
+                    <dl>
+                      <dt>What you claim</dt>
+                      <dd>
+                        <blockquote>“Our AI never sees your personal data.”</blockquote>
+                        <p class="src">Product page, AI section</p>
+                      </dd>
+                    </dl>
+                  </div>
+                  <div class="diff-side record">
+                    <dl>
+                      <dt>What the record shows</dt>
+                      <dd>
+                        <blockquote>Sub-processor list includes a third-party LLM vendor; retention stated as 30 days.</blockquote>
+                        <p class="src">Privacy policy, sub-processors and retention</p>
+                      </dd>
+                    </dl>
+                  </div>
+                </div>
+                <p class="remedy"><b>Fix</b> Cut the absolute, or add the vendor to the sub-processor list with its retention terms and a link from the AI section.</p>
+              </li>
+
+              <li class="diff">
+                <div class="diff-top">
+                  <span class="mono">Claim 2</span>
+                  <span class="sep" aria-hidden="true"></span>
+                  <span class="mono">Careers page</span>
+                  <span class="tag" data-v="warn">Unsupported</span>
+                </div>
+                <div class="diff-body">
+                  <div class="diff-side">
+                    <dl>
+                      <dt>What you claim</dt>
+                      <dd>
+                        <blockquote>“Independently bias-audited every year.”</blockquote>
+                        <p class="src">Careers page, hiring section</p>
+                      </dd>
+                    </dl>
+                  </div>
+                  <div class="diff-side record">
+                    <dl>
+                      <dt>What the record shows</dt>
+                      <dd>
+                        <blockquote>No audit summary, auditor name, or audit date published on any public page.</blockquote>
+                        <p class="src">Site-wide search, 0 of 34 pages</p>
+                      </dd>
+                    </dl>
+                  </div>
+                </div>
+                <p class="remedy"><b>Fix</b> Publish the LL144 audit summary and name the auditor, or downgrade the claim to “tested internally” and say against what.</p>
+              </li>
+
+              <li class="diff">
+                <div class="diff-top">
+                  <span class="mono">Claim 3</span>
+                  <span class="sep" aria-hidden="true"></span>
+                  <span class="mono">Careers page</span>
+                  <span class="tag" data-v="warn">Partial</span>
+                </div>
+                <div class="diff-body">
+                  <div class="diff-side">
+                    <dl>
+                      <dt>What you claim</dt>
+                      <dd>
+                        <blockquote>“A human reviews every hiring decision.”</blockquote>
+                        <p class="src">Careers page, how we hire</p>
+                      </dd>
+                    </dl>
+                  </div>
+                  <div class="diff-side record">
+                    <dl>
+                      <dt>What the record shows</dt>
+                      <dd>
+                        <blockquote>Review is described for rejections only. Screening and ranking carry no review step.</blockquote>
+                        <p class="src">Internal hiring policy, step 2</p>
+                      </dd>
+                    </dl>
+                  </div>
+                </div>
+                <p class="remedy"><b>Fix</b> Either state the review scope precisely, or extend the review step to screening and update the policy to match.</p>
+              </li>
+            </ol>
+
+            <div class="sheet-foot">
+              <span class="mono" style="color: var(--faint);">Every finding cites the page and the sentence it came from.</span>
+              <span class="mono">Fictional company, illustrative output</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- request -->
+  <section class="section" id="request">
+    <div class="wrap contact">
+      <div class="contact-copy">
+        <p class="rail-label" style="margin-bottom: 18px;">Start here</p>
+        <h2>Send us the domain and the review you’re stuck behind.</h2>
+        <p class="lede">
+          We reply with scope, the artifacts Aegis will read, and a date. If the review is
+          already scheduled, say so — that sets the order of work.
+        </p>
+        <ul class="contact-list">
+          <li>Public pages only. No system access, no data room, no install.</li>
+          <li>You keep the scorecard, the diff, and the red-team log in full.</li>
+          <li>If a question needs a lawyer, we say so instead of answering it.</li>
+        </ul>
+      </div>
+
+      <form class="form" id="requestForm" novalidate>
+        <div class="fields">
+          <div class="row">
+            <div class="field">
+              <label for="name">Your name</label>
+              <input id="name" name="name" type="text" autocomplete="name" placeholder="Priya Raman" required />
+            </div>
+            <div class="field">
+              <label for="email">Work email</label>
+              <input id="email" name="email" type="email" autocomplete="email" placeholder="priya@company.com" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="domain">Domain to review</label>
+            <input id="domain" name="domain" type="url" inputmode="url" placeholder="https://company.com" required />
+          </div>
+          <div class="field">
+            <label for="blocker">What’s blocking the deal</label>
+            <select id="blocker" name="blocker">
+              <option>Security review or vendor questionnaire</option>
+              <option>Procurement or legal review</option>
+              <option>A customer asking for AI disclosures</option>
+              <option>Enterprise pilot go-live</option>
+              <option>Investor diligence</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-foot">
+          <button class="btn btn-primary" type="submit">Request a diagnostic</button>
+          <p class="form-note">Opens your mail client with the details filled in. Nothing is stored on this page.</p>
+        </div>
+
+        <p class="form-status" id="formStatus" role="status" aria-live="polite" hidden></p>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="#top" aria-label="Soteria, back to top">
+          <svg viewBox="0 0 32 32" aria-hidden="true" width="25" height="25">
+            <ellipse cx="16" cy="16" rx="13.4" ry="7.2" fill="none" stroke="#eb7b5c" stroke-width="1.4" transform="rotate(-22 16 16)" />
+            <path d="M16 6.6l7 2.8v6.7c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V9.4l7-2.8z" fill="#120d11" stroke="#d3cbd2" stroke-width="1.3" stroke-linejoin="round" />
+            <path d="M12.6 16.1l2.5 2.5 4.5-4.9" fill="none" stroke="#f6b6a3" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span class="word">Soteria</span>
+        </a>
+        <p>An operational readiness studio for Series A and B teams, running the Aegis diagnostic and red-team engine.</p>
+      </div>
+
+      <div class="foot-col">
+        <h3>Navigate</h3>
+        <ul>
+          <li><a href="#wedge">How it works</a></li>
+          <li><a href="#rubrics">Rubrics</a></li>
+          <li><a href="#compare">vs. GRC and law firms</a></li>
+          <li><a href="#sample">Sample output</a></li>
+          <li><a href="#request">Request a diagnostic</a></li>
+        </ul>
+      </div>
+
+      <div class="foot-col">
+        <h3>Rubrics in scope</h3>
+        <ul>
+          <li>FTC §5</li>
+          <li>CA ADMT</li>
+          <li>CO SB 26-189</li>
+          <li>Texas TRAIGA</li>
+          <li>NYC LL144</li>
+          <li>Illinois HB 3773</li>
+          <li>India DPDP</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="disclaimer">
+      <p>
+        Soteria provides operational and buyer-readiness diagnostics. Nothing on this page or in a
+        diagnostic report is legal advice, a legal opinion, or a certification of compliance, and
+        working with us does not create a lawyer–client relationship. Findings describe what public
+        artifacts showed at the time of a run; they are not a statement of law and do not predict how
+        a regulator, auditor, or buyer will decide. Where a question turns on law, the answer is your
+        counsel’s to give.
+      </p>
+      <span class="mono">© 2026 Soteria</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ── mobile menu ── */
+  var menuBtn = document.getElementById('menuBtn');
+  var menu = document.getElementById('mobileMenu');
+
+  function setMenu(open) {
+    menuBtn.setAttribute('aria-expanded', String(open));
+    menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    menu.dataset.open = String(open);
+  }
+
+  menuBtn.addEventListener('click', function () {
+    setMenu(menuBtn.getAttribute('aria-expanded') !== 'true');
+  });
+  menu.addEventListener('click', function (e) {
+    if (e.target.closest('a')) setMenu(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && menu.dataset.open === 'true') {
+      setMenu(false);
+      menuBtn.focus();
+    }
+  });
+
+  /* ── tabs ── */
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+  var panels = Array.prototype.slice.call(document.querySelectorAll('[role="tabpanel"]'));
+
+  function selectTab(tab) {
+    tabs.forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+    });
+    panels.forEach(function (p) {
+      p.hidden = p.id !== tab.getAttribute('aria-controls');
+    });
+  }
+
+  tabs.forEach(function (tab, i) {
+    tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
+    tab.addEventListener('click', function () { selectTab(tab); });
+    tab.addEventListener('keydown', function (e) {
+      var next = null;
+      if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+      if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+      if (e.key === 'Home') next = tabs[0];
+      if (e.key === 'End') next = tabs[tabs.length - 1];
+      if (next) { e.preventDefault(); selectTab(next); next.focus(); }
+    });
+  });
+
+  /* ── request form: composes a mail message, no backend ── */
+  var CONTACT_EMAIL = 'hello@soteria.studio'; /* change this one constant to route requests */
+  var form = document.getElementById('requestForm');
+  var status = document.getElementById('formStatus');
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+
+    var name = form.elements.name.value.trim();
+    var email = form.elements.email.value.trim();
+    var domain = form.elements.domain.value.trim();
+    var blocker = form.elements.blocker.value;
+
+    if (!name || !email || !domain) {
+      status.hidden = false;
+      status.textContent = 'Add your name, work email, and the domain to review, then send.';
+      var firstEmpty = [form.elements.name, form.elements.email, form.elements.domain].filter(function (f) { return !f.value.trim(); })[0];
+      if (firstEmpty) firstEmpty.focus();
+      return;
+    }
+
+    var subject = 'Diagnostic request — ' + domain.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    var body = [
+      'Name: ' + name,
+      'Work email: ' + email,
+      'Domain: ' + domain,
+      'Blocking: ' + blocker,
+      '',
+      'Sent from the Soteria site.'
+    ].join('\n');
+
+    window.location.href = 'mailto:' + CONTACT_EMAIL +
+      '?subject=' + encodeURIComponent(subject) +
+      '&body=' + encodeURIComponent(body);
+
+    status.hidden = false;
+    status.textContent = 'Your mail client should open with the request ready to send. If it did not, write to ' + CONTACT_EMAIL + ' directly and include the domain you want reviewed.';
+  });
+})();
+</script>
+</body>
+</html>
