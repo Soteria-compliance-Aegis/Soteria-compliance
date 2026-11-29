@@ -13,11 +13,20 @@ Both public entry points return a :class:`TeaserReport` Pydantic model:
 ``TeaserReport`` carries readiness (score + status), up to three top gaps, the
 paste-ready cold-outreach text and a structured ``dashboard_data`` dict for the
 web dashboard and the WeasyPrint PDF template.
+
+The one-page executive teaser is rendered here too: :func:`render_teaser_html`
+returns the self-contained HTML and :func:`render_teaser_pdf` collapses it to
+PDF bytes through WeasyPrint. CSS Paged Media pins the sheet to a single Letter
+page, so a long finding can never push the document onto page two.
 """
 
 from __future__ import annotations
 
+import hashlib
+from datetime import datetime, timezone
+from html import escape
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
@@ -468,3 +477,445 @@ def from_findings(
         frameworks=frameworks,
         max_gaps=max_gaps,
     )
+
+
+# --------------------------------------------------------------------------- #
+# Executive teaser PDF (WeasyPrint + CSS Paged Media)
+# --------------------------------------------------------------------------- #
+
+# A gap description is clipped in Python before it reaches the table: the layout
+# is what guarantees one page, but a 900-character finding would still look
+# ridiculous squeezed into a cell.
+TEASER_PDF_GAP_CHARS = 160
+TEASER_PDF_MAX_GAPS = 3
+
+TEASER_PDF_SCOPE = (
+    "Public-facing AI disclosure and governance scan across CA CCPA/CPRA ADMT, "
+    "CO AI Act, TX TRAIGA and NYC Local Law 144."
+)
+
+TEASER_PDF_CTA = (
+    "Full multi-page audit report, line-by-line policy mapping & 30-day "
+    "engineering roadmap available upon engagement"
+)
+TEASER_PDF_CONTACT = "soteriagroup.hq@gmail.com"
+TEASER_PDF_DISCLAIMER = (
+    "Technical compliance readiness software and documentation mapping only; "
+    "does not constitute legal advice."
+)
+
+# High-level actions only: enough to prove the report knows what to fix, while
+# the line-by-line patches stay in the paid engagement.
+TEASER_PDF_ACTIONS: dict[str, str] = {
+    "ccpa_admt": (
+        "Publish a pre-use ADMT notice with an opt-out route and a named "
+        "human-review contact, linked from the privacy policy."
+    ),
+    "colorado_sb26_189": (
+        "Document a consequential-decision notice and an adverse-outcome "
+        "explanation path, including who handles an appeal."
+    ),
+    "nyc_ll144": (
+        "Commission the independent annual bias audit and publish its summary "
+        "beside the hiring tool description."
+    ),
+    "texas_traiga": (
+        "Stand up bias-testing and red-team evidence mapped to NIST AI RMF, and "
+        "keep the artefacts buyer-ready."
+    ),
+}
+TEASER_PDF_ACTION_FALLBACKS: tuple[str, ...] = (
+    "Publish one AI disclosure page covering automated decisions, opt-out and "
+    "human review, and link it from the site footer.",
+    "Map every disclosure to the page that carries it, so a buyer's reviewer "
+    "finds it without a call.",
+    "Re-scan after the fixes and hand buyers the refreshed score as proof.",
+)
+
+# No calc(), no var() and no web fonts: WeasyPrint only sees what is installed
+# with the image, and the Docker layer ships DejaVu Sans.
+TEASER_PDF_CSS = """
+@page {
+  size: Letter;
+  margin: 14mm 16mm;
+  @bottom-left {
+    content: "Soteria confidential - prepared for the named recipient only";
+    font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+    font-size: 7pt;
+    color: #64748B;
+  }
+  @bottom-right {
+    content: "Page 1 of 1";
+    font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+    font-size: 7pt;
+    color: #64748B;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.4;
+  color: #0F172A;
+}
+/* The fixed sheet: a second page is impossible because the content is clipped. */
+.page {
+  height: 248mm;
+  max-height: 248mm;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  break-inside: avoid;
+}
+.masthead {
+  background: #0F172A;
+  color: #FFFFFF;
+  padding: 5.5mm 6mm;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.brand-name {
+  font-size: 16pt;
+  font-weight: bold;
+  letter-spacing: 2.4pt;
+}
+.brand-tag {
+  font-size: 7.5pt;
+  color: #CBD5E1;
+  letter-spacing: 0.3pt;
+  margin-top: 1.4mm;
+}
+.meta {
+  text-align: right;
+  font-size: 7.5pt;
+  color: #E2E8F0;
+  max-width: 78mm;
+}
+.meta div { margin-bottom: 0.9mm; }
+.meta .meta-label { color: #94A3B8; }
+.meta strong { color: #FFFFFF; font-weight: bold; }
+.strip { display: flex; margin-top: 5mm; }
+.score-card {
+  flex: 0 0 30%;
+  background: #F8FAFC;
+  border: 0.6pt solid #E2E8F0;
+  border-top: 2.6pt solid #0F172A;
+  padding: 4.5mm 3mm;
+  text-align: center;
+}
+.score-label {
+  font-size: 7pt;
+  letter-spacing: 0.8pt;
+  text-transform: uppercase;
+  color: #64748B;
+}
+.score-value {
+  font-size: 32pt;
+  font-weight: bold;
+  line-height: 1.05;
+  margin: 1.6mm 0 2mm;
+}
+.score-max {
+  font-size: 12pt;
+  font-weight: normal;
+  color: #64748B;
+}
+.badge {
+  display: inline-block;
+  padding: 1.3mm 3mm;
+  font-size: 8pt;
+  font-weight: bold;
+  letter-spacing: 0.9pt;
+  color: #FFFFFF;
+  border-radius: 1mm;
+}
+.badge-high { background: #DC2626; }
+.badge-moderate { background: #D97706; }
+.badge-ready { background: #059669; }
+.badge-neutral { background: #475569; }
+.scope-card {
+  flex: 1 1 auto;
+  margin-left: 4mm;
+  background: #FFFFFF;
+  border: 0.6pt solid #E2E8F0;
+  border-left: 2.6pt solid #D97706;
+  padding: 4.5mm 5mm;
+}
+.card-label {
+  font-size: 7pt;
+  letter-spacing: 0.8pt;
+  text-transform: uppercase;
+  color: #64748B;
+  margin-bottom: 1.6mm;
+}
+.scope-text { margin: 0 0 2.4mm; font-size: 8.5pt; color: #334155; }
+.verdict { margin: 0; font-size: 9.5pt; }
+.section { margin-top: 5mm; }
+.section h2 {
+  font-size: 9pt;
+  letter-spacing: 1pt;
+  text-transform: uppercase;
+  margin: 0 0 2mm;
+  padding-bottom: 1.3mm;
+  border-bottom: 0.6pt solid #E2E8F0;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 8.5pt;
+}
+th {
+  text-align: left;
+  font-size: 7pt;
+  letter-spacing: 0.5pt;
+  text-transform: uppercase;
+  color: #64748B;
+  padding: 1.6mm 2mm;
+  border-bottom: 0.6pt solid #CBD5E1;
+}
+td {
+  padding: 2.2mm 2mm;
+  vertical-align: top;
+  border-bottom: 0.5pt solid #E2E8F0;
+}
+.framework { font-weight: bold; }
+.sev { font-weight: bold; }
+.sev-high { color: #DC2626; }
+.sev-medium { color: #D97706; }
+.sev-low { color: #059669; }
+.sev-none { color: #64748B; }
+.gap-text { color: #334155; }
+.gap-empty { color: #334155; }
+ul.preview-list { margin: 0; padding-left: 5mm; }
+ul.preview-list li { margin-bottom: 1.8mm; font-size: 9pt; }
+.footer { margin-top: 4mm; }
+.cta {
+  background: #0F172A;
+  color: #FFFFFF;
+  padding: 4mm 5mm;
+  font-size: 8.5pt;
+  line-height: 1.45;
+}
+.cta strong { color: #FBBF24; font-weight: bold; }
+.legal {
+  margin: 2.4mm 0 0;
+  font-size: 7.5pt;
+  color: #64748B;
+}
+"""
+
+
+def teaser_report_id(report: TeaserReport, company_name: str, target_url: str) -> str:
+    """A short, stable reference printed in the header and quoted by the buyer."""
+    seed = "|".join(
+        [
+            company_name or "",
+            target_url or "",
+            str(report.score),
+            report.status or "",
+            *(gap.framework for gap in report.top_gaps),
+        ]
+    )
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8].upper()
+    return "SR-" + digest
+
+
+def _badge(report: TeaserReport) -> tuple[str, str]:
+    """(label, css class) for the scorecard badge.
+
+    A scan that graded nothing gets its own neutral badge instead of borrowing
+    "MODERATE": an ungraded file is not a mild finding, it is an unknown.
+    """
+    if report.score is None:
+        return "NOT ASSESSED", "badge-neutral"
+    if report.score >= 90:
+        return "READY", "badge-ready"
+    if report.score >= 50:
+        return "MODERATE", "badge-moderate"
+    return "HIGH RISK", "badge-high"
+
+
+def _executive_verdict(report: TeaserReport) -> str:
+    """Exactly two sentences: the score, then what it means for a buyer."""
+    counts = ((report.dashboard_data or {}).get("readiness") or {}).get("counts") or {}
+    fail = int(counts.get("fail") or 0)
+    warning = int(counts.get("warning") or 0)
+    passed = int(counts.get("pass") or 0)
+    out_of_scope = int(counts.get("outOfScope") or 0)
+    total = fail + warning + passed + out_of_scope or len(FRAMEWORK_ORDER)
+    open_total = fail + warning
+
+    score_text = f"{report.score}/100" if report.score is not None else "ungraded"
+    status = (report.status or "not assessed").strip().rstrip(".").lower()
+    first = f"The public-page scan scores {score_text}, so this file reads as {status}."
+
+    if open_total:
+        second = (
+            f"{open_total} of {total} frameworks carry an open gap, and each one is "
+            "text a buyer's security reviewer can read on your public pages today."
+        )
+    elif passed:
+        second = (
+            f"All {passed} in-scope frameworks read as disclosed, which makes the "
+            "next enterprise review a short conversation rather than a remediation "
+            "project."
+        )
+    else:
+        second = (
+            "No framework could be graded from the public copy reached, which usually "
+            "means the detail sits behind a login, a PDF or a security appendix "
+            "buyers never see."
+        )
+    return first + " " + second
+
+
+def _remediation_preview(report: TeaserReport) -> list[str]:
+    """Three high-level actions, always three, never the line-by-line fix."""
+    actions: list[str] = []
+    for gap in report.top_gaps:
+        action = TEASER_PDF_ACTIONS.get(gap.framework)
+        if action and action not in actions:
+            actions.append(action)
+    for action in TEASER_PDF_ACTION_FALLBACKS:
+        if len(actions) >= 3:
+            break
+        if action not in actions:
+            actions.append(action)
+    return actions[:3]
+
+
+def _severity_class(severity: str) -> str:
+    return {
+        "High": "sev-high",
+        "Medium": "sev-medium",
+        "Low": "sev-low",
+    }.get(severity or "", "sev-none")
+
+
+def _gap_rows(report: TeaserReport) -> str:
+    """The gaps table body: at most three rows, each clipped in Python."""
+    gaps = list(report.top_gaps)[:TEASER_PDF_MAX_GAPS]
+    if not gaps:
+        return (
+            '<tr><td colspan="3" class="gap-empty">No open disclosure gaps were '
+            "observed on the public pages this scan could read. A policy behind a "
+            "login, a PDF or a JavaScript-only page was not reviewed.</td></tr>"
+        )
+    rows = []
+    for gap in gaps:
+        rows.append(
+            "<tr>"
+            f'<td class="framework">{escape(gap.label)}</td>'
+            f'<td class="sev {_severity_class(gap.severity)}">'
+            f"{escape(gap.severity or 'Medium')}</td>"
+            f'<td class="gap-text">'
+            f"{escape(_clip(gap.missing_disclosure, TEASER_PDF_GAP_CHARS))}</td>"
+            "</tr>"
+        )
+    return "".join(rows)
+
+
+def render_teaser_html(
+    report: TeaserReport, company_name: str, target_url: str
+) -> str:
+    """Self-contained one-page teaser HTML, ready for WeasyPrint.
+
+    Everything is inline: no stylesheets, images or fonts are fetched, so the
+    render works with networking disabled and inside the slim container.
+    """
+    company = " ".join(str(company_name or "").split()) or "Client"
+    domain = urlparse(target_url or "").netloc or (target_url or "")
+    badge_text, badge_class = _badge(report)
+    score_value = f"{report.score}<span class=\"score-max\">/100</span>" if report.score is not None else "n/a"
+    prepared = datetime.now(timezone.utc).strftime("%d %b %Y")
+    report_id = teaser_report_id(report, company, target_url)
+
+    header = (
+        '<header class="masthead">'
+        '<div class="brand">'
+        '<div class="brand-name">SOTERIA</div>'
+        '<div class="brand-tag">AI Compliance Readiness Assessment</div>'
+        "</div>"
+        '<div class="meta">'
+        f'<div><span class="meta-label">Prepared for</span> '
+        f"<strong>{escape(_clip(company, 34))}</strong></div>"
+        f'<div><span class="meta-label">Audited domain</span> '
+        f"<strong>{escape(_clip(domain, 40))}</strong></div>"
+        f'<div><span class="meta-label">Date</span> <strong>{prepared}</strong></div>'
+        f'<div><span class="meta-label">Report ID</span> <strong>{report_id}</strong></div>'
+        "</div>"
+        "</header>"
+    )
+
+    strip = (
+        '<section class="strip">'
+        '<div class="score-card">'
+        '<div class="score-label">Readiness score</div>'
+        f'<div class="score-value">{score_value}</div>'
+        f'<span class="badge {badge_class}">{badge_text}</span>'
+        "</div>"
+        '<div class="scope-card">'
+        '<div class="card-label">Scope &amp; executive verdict</div>'
+        f'<p class="scope-text">{escape(TEASER_PDF_SCOPE)}</p>'
+        f'<p class="verdict">{escape(_executive_verdict(report))}</p>'
+        "</div>"
+        "</section>"
+    )
+
+    gaps = (
+        '<section class="section">'
+        "<h2>Top compliance gaps</h2>"
+        '<table><colgroup><col style="width:22%"><col style="width:12%">'
+        '<col style="width:66%"></colgroup>'
+        '<thead><tr><th scope="col">Framework</th><th scope="col">Severity</th>'
+        '<th scope="col">Identified disclosure gap</th></tr></thead>'
+        f"<tbody>{_gap_rows(report)}</tbody></table>"
+        "</section>"
+    )
+
+    bullets = "".join(
+        f"<li>{escape(action)}</li>" for action in _remediation_preview(report)
+    )
+    preview = (
+        '<section class="section">'
+        "<h2>30-day remediation preview</h2>"
+        f'<ul class="preview-list">{bullets}</ul>'
+        "</section>"
+    )
+
+    footer = (
+        '<footer class="footer">'
+        '<div class="cta">'
+        f"<strong>{escape(TEASER_PDF_CTA)}</strong> &mdash; contact "
+        f"<strong>{escape(TEASER_PDF_CONTACT)}</strong>."
+        "</div>"
+        f'<p class="legal">{escape(TEASER_PDF_DISCLAIMER)}</p>'
+        "</footer>"
+    )
+
+    return (
+        '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+        f"<title>{escape(company)} - AI compliance teaser</title>"
+        f"<style>{TEASER_PDF_CSS}</style></head><body>"
+        f'<div class="page">{header}{strip}{gaps}{preview}{footer}</div>'
+        "</body></html>"
+    )
+
+
+def render_teaser_pdf(
+    report: TeaserReport, company_name: str, target_url: str
+) -> bytes:
+    """The executive teaser as PDF bytes, always exactly one Letter page."""
+    html_text = render_teaser_html(report, company_name, target_url)
+    try:
+        from weasyprint import HTML  # type: ignore[import-not-found]
+    except Exception as exc:  # noqa: BLE001 - absent or unloadable native dependency
+        raise RuntimeError(
+            "WeasyPrint is not importable, so the teaser PDF cannot be rendered. "
+            "Install requirements.txt plus the Pango/HarfBuzz libraries."
+        ) from exc
+    return HTML(string=html_text).write_pdf()

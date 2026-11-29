@@ -14,7 +14,9 @@ any browser; if WeasyPrint is importable a PDF is written next to it as well.
 Pass ``--teaser`` for cold-outreach prospecting: the scan runs exactly as above,
 then only a 120-150 word plain-text teardown is printed to stdout, naming the
 top gaps and the missing disclosure without the remediation steps, so it can be
-pasted straight into an email.
+pasted straight into an email. Add ``--teaser-pdf`` to write that teaser as a
+strict one-page executive PDF (``<out-dir>/<company>_teaser_audit.pdf``) built
+by the shared WeasyPrint template, ready to attach to the same email.
 
 Pass ``--batch prospects.csv`` for prospecting at list scale. Every row is
 audited, its branded PDF lands in ``output/reports/{company_slug}_audit.pdf``,
@@ -46,7 +48,10 @@ import fetcher
 import scraper
 from diff_engine import FRAMEWORKS
 from rules import NA_STATUS
-from app.services.teaser import from_summary as teaser_report_from_summary
+from app.services.teaser import (
+    from_summary as teaser_report_from_summary,
+    render_teaser_pdf,
+)
 
 # The four frameworks this deliverable covers, in the order clients read them.
 FRAMEWORK_ORDER: tuple[str, ...] = (
@@ -147,6 +152,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Print a 120-150 word plain-text teardown for cold outreach instead of "
             "writing the Markdown, JSON, HTML and PDF exports"
+        ),
+    )
+    parser.add_argument(
+        "--teaser-pdf",
+        action="store_true",
+        help=(
+            "Also write the strict one-page executive teaser PDF "
+            "(<out-dir>/<company>_teaser_audit.pdf) for cold outreach"
         ),
     )
     parser.add_argument(
@@ -821,6 +834,26 @@ def write_summary(
     return markdown_path, json_path, html_path, pdf_path
 
 
+def write_teaser_pdf(summary: dict, out_dir: str | Path) -> Path | None:
+    """Write the one-page executive teaser PDF, or ``None`` without an engine.
+
+    The filename is the client slug plus ``_teaser_audit.pdf``, so the file that
+    lands in ``output/`` can be attached without renaming it first.
+    """
+    report = teaser_report_from_summary(summary)
+    try:
+        pdf = render_teaser_pdf(
+            report, summary.get("company") or "Client", summary.get("target") or ""
+        )
+    except RuntimeError:
+        return None
+    directory = Path(out_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{_slug(summary.get('company') or 'client')}_teaser_audit.pdf"
+    path.write_bytes(pdf)
+    return path
+
+
 def _sources(page: scraper.Page) -> list[dict]:
     return [{"kind": section.kind, "url": section.url} for section in page.sections]
 
@@ -1221,6 +1254,16 @@ def main(argv: list[str] | None = None) -> int:
         document_chars=len(page.text),
         findings=findings,
     )
+    if args.teaser_pdf:
+        teaser_pdf_path = write_teaser_pdf(summary, args.out_dir)
+        if teaser_pdf_path:
+            print(f"[audit] wrote {teaser_pdf_path}", file=status)
+        else:
+            print(
+                "[audit] no PDF engine installed — teaser PDF skipped",
+                file=sys.stderr,
+            )
+
     if args.teaser:
         print(build_teaser(summary))
         return 0

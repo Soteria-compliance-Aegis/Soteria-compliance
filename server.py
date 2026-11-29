@@ -14,6 +14,7 @@ leaves the machine except in the Groq call the auditor already makes.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import io
 import json
 import os
@@ -59,7 +60,10 @@ import logs
 import monitoring
 import redteam
 import reporter
-from app.services.teaser import from_summary as teaser_report_from_summary
+from app.services.teaser import (
+    from_summary as teaser_report_from_summary,
+    render_teaser_pdf,
+)
 import tenancy
 from rules import NA_STATUS, OPEN_STATUSES, REGULATIONS
 from scraper import DEFAULT_MAX_CHARS, Section, format_sections_report, kind_for_path
@@ -1648,15 +1652,20 @@ def download_report(document_id: str, kind: str = "full") -> PlainTextResponse:
 
 
 @app.get("/api/documents/{document_id}/pdf")
-async def download_full_report(document_id: str) -> Response:
-    """The full institutional report: PDF when an engine exists, else HTML.
+async def download_full_report(document_id: str, kind: str = "full") -> Response:
+    """The report PDF: the full institutional audit, or ``kind=teaser``.
+
+    ``kind=teaser`` returns the strict one-page executive teaser PDF, named
+    after the client so a downloaded attachment is ready to send. Anything else
+    keeps the original full report, which is PDF when an engine exists and the
+    print-ready HTML when it does not.
 
     Same tenant scoping as every other document route: ``_row`` filters by the
     caller's tenant, so an id from another workspace reads as 404.
 
-    Async because the renderer is synchronous and CPU-bound: WeasyPrint lays out
-    the whole document in one blocking call, so it runs in the threadpool rather
-    than stalling every other request on the event loop.
+    Async because both renderers are synchronous and CPU-bound: WeasyPrint lays
+    out the whole document in one blocking call, so it runs off the event loop
+    through ``asyncio.to_thread`` instead of stalling every other request.
     """
     row = _row(document_id)
     if row is None:
@@ -1664,6 +1673,29 @@ async def download_full_report(document_id: str) -> Response:
     findings = _findings(row)
     if not findings:
         raise HTTPException(409, "Audit the document before downloading a report.")
+    if kind not in ("full", "teaser"):
+        raise HTTPException(400, "kind must be 'full' or 'teaser'.")
+
+    if kind == "teaser":
+        summary = _report_summary(row, findings)
+        company = str(summary.get("company") or "Client")
+        target = str(summary.get("target") or row["source"] or "")
+        pdf = await asyncio.to_thread(
+            render_teaser_pdf,
+            teaser_report_from_summary(summary),
+            company,
+            target,
+        )
+        return Response(
+            pdf,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="{_safe_stem(company)}_teaser_audit.pdf"'
+                )
+            },
+        )
+
     stem = _safe_stem(row["name"])
     html_text = _html_report(row, findings)
     pdf = await run_in_threadpool(_pdf_from_html, html_text)
