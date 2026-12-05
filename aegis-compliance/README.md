@@ -100,6 +100,9 @@ Environment variables:
 | `ADMIN2_EMAIL`, `ADMIN2_NAME`, `ADMIN2_PASSWORD` | Second admin |
 | `SLACK_WEBHOOK_URL` | Optional: new-lead message to Slack |
 | `DISCORD_WEBHOOK_URL` | Optional: new-lead message to Discord |
+| `RAZORPAY_KEY_ID` | Razorpay API key id (`rzp_test_...` while testing) |
+| `RAZORPAY_KEY_SECRET` | Razorpay API key secret |
+| `RAZORPAY_WEBHOOK_SECRET` | Secret set on the Razorpay webhook pointing at `/api/public/razorpay/webhook` (events: `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`) |
 | `POSTHOG_KEY`, `POSTHOG_HOST` | Optional: returned by `GET /api/public/config` (host defaults to `https://us.i.posthog.com`) |
 | `SOTERIA_COOKIE_SECURE` | `1` forces the `Secure` cookie flag (also automatic over HTTPS) |
 | `SOTERIA_TRUST_PROXY` | `1` trusts the first `X-Forwarded-For` hop for rate limits |

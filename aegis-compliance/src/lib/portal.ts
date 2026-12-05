@@ -137,6 +137,44 @@ export const patchLead = (id: number | string, body: { status?: LeadStatus; assi
 export const addLeadNote = (id: number | string, body: string) => call<LeadNote>(`/api/admin/leads/${id}/notes`, send('POST', { body }))
 export const deleteLead = (id: number | string) => call<void>(`/api/admin/leads/${id}`, send('DELETE'))
 
+export type PaymentStatus = 'created' | 'paid' | 'expired' | 'cancelled'
+export type Payment = {
+  id: number | string
+  created_at: string
+  updated_at: string
+  lead_id: number | string | null
+  customer_name: string
+  customer_email: string
+  description: string
+  currency: 'USD' | 'INR'
+  amount: number // smallest unit (cents / paise)
+  amount_paid: number
+  status: PaymentStatus
+  short_url: string
+  mode: 'test' | 'live'
+}
+export type PaymentList = { payments: Payment[]; mode: 'test' | 'live' | null; webhook_configured: boolean }
+export type PaymentInput = {
+  lead_id?: number | string
+  customer_name: string
+  customer_email: string
+  description: string
+  currency: 'USD' | 'INR'
+  amount: string // major units, as typed
+  send_email: boolean
+}
+export const fetchPayments = (leadId?: number | string) =>
+  call<PaymentList>(`/api/admin/payments${leadId === undefined ? '' : `?lead_id=${leadId}`}`)
+export const createPayment = (body: PaymentInput) => call<Payment>('/api/admin/payments', send('POST', body))
+export const refreshPayment = (id: number | string) => call<Payment>(`/api/admin/payments/${id}/refresh`, send('POST'))
+export const cancelPayment = (id: number | string) => call<Payment>(`/api/admin/payments/${id}/cancel`, send('POST'))
+
+export type OrderInput = { amount: number; currency: 'USD' | 'INR'; description: string; customer_name: string; customer_email: string }
+export type Order = { order_id: string; amount: number; currency: string; key_id: string }
+export type CheckoutResult = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }
+export const createOrder = (body: OrderInput) => call<Order>('/api/create-order', send('POST', body))
+export const verifyPayment = (body: CheckoutResult) => call<{ success: boolean }>('/api/verify-payment', send('POST', body))
+
 export const fetchProspects = (params: { stage?: string; segment?: string; q?: string } = {}) => {
   const qs = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v)

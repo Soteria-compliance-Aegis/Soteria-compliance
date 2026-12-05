@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# The Python "lib/" rule above must not hide the frontend library folder.
+!aegis-compliance/src/lib/

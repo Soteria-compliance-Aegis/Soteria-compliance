@@ -5,6 +5,7 @@ import {
   FileSearch,
   FileText,
   Globe,
+  CreditCard,
   Inbox,
   LayoutDashboard,
   LogOut,
@@ -32,6 +33,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { label: 'Dashboard', href: '/', icon: LayoutDashboard },
       { label: 'Leads', href: '/leads', icon: Inbox },
       { label: 'Prospects', href: '/prospects', icon: Target },
+      { label: 'Payments', href: '/payments', icon: CreditCard },
     ],
   },
   {

@@ -6,13 +6,15 @@ writes an ``activity`` row naming the acting user.
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
-from .. import db, engine_stats, security
+from .. import db, engine_stats, payments, razorpay, security
 from ..deps import current_user
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(current_user)])
@@ -358,6 +360,119 @@ def delete_lead(lead_id: int, user: dict[str, Any] = Depends(current_user)) -> R
     db.execute("DELETE FROM leads WHERE id = ?", (lead_id,))
     _log(user, "lead.deleted", f"{lead['name']} ({lead['company']})")
     return Response(status_code=204)
+
+
+# --------------------------------------------------------------------------- #
+# Payments (Razorpay Payment Links)
+# --------------------------------------------------------------------------- #
+
+_PAYMENT_FIELDS = (
+    "id", "created_at", "updated_at", "lead_id", "customer_name", "customer_email", "description",
+    "currency", "amount", "amount_paid", "status", "short_url", "mode",
+)
+
+
+class PaymentLinkIn(BaseModel):
+    lead_id: int | None = None
+    customer_name: str = Field(min_length=1, max_length=120)
+    customer_email: str = Field(min_length=3, max_length=254)
+    description: str = Field(min_length=1, max_length=500)
+    currency: Literal["USD", "INR"]
+    amount: Decimal = Field(ge=1, le=1_000_000, decimal_places=2)  # major units
+    send_email: bool = False
+
+    @field_validator("customer_name", "customer_email", "description", mode="before")
+    @classmethod
+    def _strip(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("customer_email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        if not security.EMAIL_RE.match(value):
+            raise ValueError("must be a valid email address")
+        return value.lower()
+
+
+def _payment_out(row: dict[str, Any]) -> dict[str, Any]:
+    return {key: row[key] for key in _PAYMENT_FIELDS}
+
+
+def _get_payment(payment_id: int) -> dict[str, Any]:
+    row = db.fetchone("SELECT * FROM payments WHERE id = ?", (payment_id,))
+    if row is None:
+        raise HTTPException(404, "No such payment link.")
+    return row
+
+
+@router.get("/payments")
+def list_payments(lead_id: int | None = None) -> dict[str, Any]:
+    clause, params = (" WHERE lead_id = ?", [lead_id]) if lead_id is not None else ("", [])
+    rows = db.fetchall(f"SELECT * FROM payments{clause} ORDER BY id DESC LIMIT 500", params)
+    return {
+        "payments": [_payment_out(row) for row in rows],
+        "mode": razorpay.mode(),
+        "webhook_configured": razorpay.webhook_configured(),
+    }
+
+
+@router.post("/payments", status_code=201)
+def create_payment(payload: PaymentLinkIn, user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+    if not razorpay.configured():
+        raise HTTPException(503, "Razorpay keys are not set on the server.")
+    if payload.lead_id is not None:
+        _get_lead(payload.lead_id)
+    amount = int(payload.amount * 100)
+    try:
+        link = razorpay.create_link({
+            "amount": amount,
+            "currency": payload.currency,
+            "accept_partial": False,
+            "description": payload.description,
+            "reference_id": f"sot-{secrets.token_hex(8)}",
+            "customer": {"name": payload.customer_name, "email": payload.customer_email},
+            "notify": {"email": payload.send_email, "sms": False},
+        })
+    except razorpay.RazorpayError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    now = db.now_iso()
+    payment_id = db.insert(
+        "INSERT INTO payments (created_at, updated_at, lead_id, user_id, customer_name, customer_email,"
+        " description, currency, amount, status, link_id, short_url, mode)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?)",
+        (now, now, payload.lead_id, user["id"], payload.customer_name, payload.customer_email,
+         payload.description, payload.currency, amount, link["id"], link["short_url"], razorpay.mode()),
+    )
+    _log(user, "payment.link_created", payload.customer_name,
+         f"{payments.money(amount, payload.currency)}: {payload.description}")
+    return _payment_out(_get_payment(payment_id))
+
+
+@router.post("/payments/{payment_id}/refresh")
+def refresh_payment(payment_id: int) -> dict[str, Any]:
+    """Ask Razorpay for the current state (covers a missed webhook)."""
+    row = _get_payment(payment_id)
+    if not row["short_url"]:
+        raise HTTPException(409, "This is a checkout order, not a payment link.")
+    try:
+        payments.apply_link_state(razorpay.fetch_link(row["link_id"]))
+    except razorpay.RazorpayError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return _payment_out(_get_payment(payment_id))
+
+
+@router.post("/payments/{payment_id}/cancel")
+def cancel_payment(payment_id: int) -> dict[str, Any]:
+    row = _get_payment(payment_id)
+    if not row["short_url"]:
+        raise HTTPException(409, "This is a checkout order, not a payment link.")
+    if row["status"] != "created":
+        raise HTTPException(409, f"This link is already {row['status']}.")
+    try:
+        payments.apply_link_state(razorpay.cancel_link(row["link_id"]))
+    except razorpay.RazorpayError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return _payment_out(_get_payment(payment_id))
 
 
 # --------------------------------------------------------------------------- #

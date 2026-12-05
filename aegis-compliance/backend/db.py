@@ -122,6 +122,23 @@ CREATE TABLE IF NOT EXISTS activity (
     subject TEXT,
     detail TEXT
 );
+CREATE TABLE IF NOT EXISTS payments (
+    id {pk},
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    lead_id INTEGER,
+    user_id INTEGER,
+    customer_name TEXT NOT NULL,
+    customer_email TEXT NOT NULL,
+    description TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    amount BIGINT NOT NULL,
+    amount_paid BIGINT NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'created',
+    link_id TEXT NOT NULL UNIQUE,
+    short_url TEXT NOT NULL,
+    mode TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS rate_events (
     id {pk},
     bucket TEXT NOT NULL,
@@ -137,6 +154,7 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_leads_created ON leads (created_at)",
     "CREATE INDEX IF NOT EXISTS idx_lead_notes_lead ON lead_notes (lead_id)",
     "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_payments_lead ON payments (lead_id)",
     "CREATE INDEX IF NOT EXISTS idx_activity_at ON activity (at)",
     "CREATE INDEX IF NOT EXISTS idx_rate_bucket ON rate_events (bucket, at)",
 )
