@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from typing import Any, Literal
@@ -9,8 +10,9 @@ from typing import Any, Literal
 from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
+from starlette.concurrency import run_in_threadpool
 
-from .. import db, notify, security
+from .. import db, notify, payments, razorpay, security
 
 log = logging.getLogger("soteria")
 
@@ -95,6 +97,28 @@ def create_lead(payload: LeadIn, request: Request, background: BackgroundTasks) 
     )
     log.info("New lead #%s", lead_id)
     background.add_task(notify.notify_lead, lead)
+    return {"ok": True}
+
+
+@router.post("/razorpay/webhook")
+async def razorpay_webhook(request: Request, background: BackgroundTasks) -> Any:
+    """Payment Link events. Unauthenticated, so the HMAC signature is the gate."""
+    if not razorpay.webhook_configured():
+        return JSONResponse({"detail": "Webhook is not configured."}, status_code=503)
+    body = await request.body()
+    if not razorpay.valid_signature(body, request.headers.get("x-razorpay-signature", "")):
+        return JSONResponse({"detail": "Invalid signature."}, status_code=400)
+    try:
+        event = json.loads(body)
+        name = str(event["event"])
+        if not name.startswith("payment_link."):
+            return {"ok": True}
+        link = dict(event["payload"]["payment_link"]["entity"])
+    except (ValueError, KeyError, TypeError):
+        return JSONResponse({"detail": "Unrecognised payload."}, status_code=400)
+    row = await run_in_threadpool(payments.apply_link_state, link)
+    if row and row["status"] == "paid":
+        background.add_task(notify.notify_payment, row)
     return {"ok": True}
 
 

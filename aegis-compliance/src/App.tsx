@@ -4,6 +4,7 @@ import { AdminShell } from './admin/AdminShell'
 import { Dashboard } from './admin/Dashboard'
 import { Leads } from './admin/Leads'
 import { Login } from './admin/Login'
+import { Payments } from './admin/Payments'
 import { Prospects } from './admin/Prospects'
 import { useAuth } from './lib/auth'
 import { initAnalytics, trackPage } from './lib/analytics'
@@ -38,6 +39,7 @@ function titleFor(path: string): string {
   const map: [string, string][] = [
     ['/leads', 'Leads'],
     ['/prospects', 'Prospects'],
+    ['/payments', 'Payments'],
     ['/workbench', 'Workbench'],
     ['/documents', 'Documents'],
     ['/audit', 'Footprint audit'],
@@ -55,6 +57,7 @@ function AdminView({ path }: { path: string }) {
   if (path === '/') return <Dashboard />
   if (path === '/leads') return <Leads />
   if (path === '/prospects') return <Prospects />
+  if (path === '/payments') return <Payments />
   if (path === '/workbench') return <Workspace view="overview" />
   if (path === '/documents') return <Workspace view="library" />
   if (path.startsWith('/documents/')) return <Workspace view="document" />

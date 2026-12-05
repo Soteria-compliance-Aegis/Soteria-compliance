@@ -59,7 +59,19 @@ def _post_json(url: str, payload: dict[str, Any]) -> None:
 
 def notify_lead(lead: dict[str, Any]) -> None:
     """Post the lead to every configured webhook (run as a background task)."""
-    summary = build_summary(lead)
+    _broadcast(build_summary(lead))
+
+
+def notify_payment(payment: dict[str, Any]) -> None:
+    """Announce a paid link (run as a background task)."""
+    test = " [TEST MODE]" if payment["mode"] == "test" else ""
+    _broadcast(
+        f"Soteria payment received{test}: {payment['currency']} {payment['amount_paid'] / 100:,.2f}"
+        f" from {_plain(payment['customer_name'])}\nFor: {_plain(payment['description'])}"
+    )
+
+
+def _broadcast(summary: str) -> None:
     targets = (
         ("slack", os.getenv("SLACK_WEBHOOK_URL"), {"text": _slack_escape(summary)}),
         (

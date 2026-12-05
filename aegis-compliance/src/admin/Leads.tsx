@@ -5,6 +5,7 @@ import { cx } from '../lib/cx'
 import { addLeadNote, deleteLead, fetchLead, fetchLeads, fetchTeam, LEAD_STATUSES, patchLead, whenShort } from '../lib/portal'
 import type { Lead, LeadNote, LeadStatus, User } from '../lib/portal'
 import { PageTitle } from './AdminShell'
+import { PaymentPanel } from './PaymentPanel'
 
 export const STATUS_STYLE: Record<LeadStatus, string> = {
   new: 'bg-plasma/25 text-ink ring-plasma/50',
@@ -196,6 +197,7 @@ function LeadDrawer({ id, onClose, onChanged }: { id: number | string; onClose: 
                 </select>
               </label>
             </div>
+            <PaymentPanel lead={lead} />
             <div>
               <h3 className="text-[15px] font-semibold">Notes</h3>
               <ul className="mt-3 space-y-3">

@@ -21,6 +21,10 @@ TIMEOUT_SECONDS = 15
 class RazorpayError(RuntimeError):
     """A failed API call; the message is safe to show to a signed-in admin."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
 
 def _env(name: str) -> str:
     return (os.getenv(name) or "").strip()
@@ -59,7 +63,7 @@ def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> d
         except Exception:  # noqa: BLE001
             reason = f"HTTP {exc.code}"
         log.warning("Razorpay %s %s failed (HTTP %s)", method, path, exc.code)
-        raise RazorpayError(f"Razorpay: {reason[:300]}") from exc
+        raise RazorpayError(f"Razorpay: {reason[:300]}", exc.code) from exc
     except (OSError, ValueError) as exc:
         log.warning("Razorpay %s %s failed (%s)", method, path, type(exc).__name__)
         raise RazorpayError(
@@ -77,6 +81,23 @@ def fetch_link(link_id: str) -> dict[str, Any]:
 
 def cancel_link(link_id: str) -> dict[str, Any]:
     return _request("POST", f"/payment_links/{link_id}/cancel")
+
+
+def key_id() -> str:
+    """The public key id; safe to hand to Checkout. The secret never leaves the server."""
+    return _env("RAZORPAY_KEY_ID")
+
+
+def create_order(payload: dict[str, Any]) -> dict[str, Any]:
+    return _request("POST", "/orders", payload)
+
+
+def valid_payment_signature(order_id: str, payment_id: str, signature: str) -> bool:
+    secret = _env("RAZORPAY_KEY_SECRET")
+    if not secret or not signature:
+        return False
+    expected = hmac.new(secret.encode("utf-8"), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected.encode(), signature.encode("utf-8", "replace"))
 
 
 def valid_signature(body: bytes, signature: str) -> bool:

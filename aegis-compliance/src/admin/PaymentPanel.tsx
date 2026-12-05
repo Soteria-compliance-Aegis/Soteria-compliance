@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { checkout } from '../lib/checkout'
 import { cx } from '../lib/cx'
 import { cancelPayment, createPayment, fetchPayments, refreshPayment, whenShort } from '../lib/portal'
 import type { Lead, Payment, PaymentList, PaymentStatus } from '../lib/portal'
@@ -71,6 +72,28 @@ export function PaymentForm({ lead, onCreated }: { lead?: Lead; onCreated: () =>
     }
   }
 
+  async function payNow(el: HTMLFormElement | null) {
+    if (!el?.reportValidity()) return
+    setBusy(true)
+    setError(null)
+    try {
+      const outcome = await checkout({
+        amount: Math.round(Number(form.amount) * 100),
+        currency: form.currency,
+        description: form.description.trim(),
+        customer_name: form.name.trim(),
+        customer_email: form.email.trim(),
+      })
+      if (outcome === 'paid') setForm(empty)
+      else setError('Checkout closed. No payment was confirmed.')
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+      onCreated()
+    }
+  }
+
   return (
     <form onSubmit={(e) => void submit(e)} className="grid gap-3">
       {lead ? null : (
@@ -92,7 +115,10 @@ export function PaymentForm({ lead, onCreated }: { lead?: Lead; onCreated: () =>
         Have Razorpay email the link to the client
       </label>
       <button type="submit" disabled={busy} className="h-10 justify-self-start rounded-control bg-ink px-5 text-[14px] font-medium text-cream hover:bg-plasma hover:text-ink disabled:opacity-40">
-        {busy ? 'Creating…' : 'Create payment link'}
+        {busy ? 'Working…' : 'Create payment link'}
+      </button>
+      <button type="button" disabled={busy} onClick={(e) => void payNow(e.currentTarget.form)} className="h-10 justify-self-start rounded-control px-5 text-[14px] font-medium ring-1 ring-inset ring-line-strong hover:bg-black/[0.05] disabled:opacity-40">
+        Pay now on this screen
       </button>
       {error ? <p role="alert" className="text-[14px] text-fail">{error}</p> : null}
     </form>
@@ -121,12 +147,12 @@ export function PaymentRow({ p, onChanged }: { p: Payment; onChanged: () => void
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[17px] font-semibold tracking-[-0.02em]">{money(p.amount, p.currency)}</span>
         <span className={cx('rounded-control px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-[0.08em] ring-1 ring-inset', STATUS_STYLE[p.status])}>
-          {p.status === 'created' ? 'awaiting payment' : p.status}{p.mode === 'test' ? ' · test' : ''}
+          {p.status === 'created' ? (p.short_url ? 'awaiting payment' : 'checkout not completed') : p.status}{p.mode === 'test' ? ' · test' : ''}
         </span>
       </div>
       <p className="mt-1 text-[14px] text-soft">{p.description}</p>
       <p className="mt-1 break-all font-mono text-[11px] text-faint">{p.customer_name} · {p.customer_email} · {whenShort(p.created_at)}</p>
-      {p.status === 'created' ? (
+      {p.status === 'created' && p.short_url ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className={small} onClick={() => void navigator.clipboard.writeText(p.short_url).then(() => setNote('Link copied.'), () => setNote(p.short_url))}>Copy link</button>
           <a href={p.short_url} target="_blank" rel="noreferrer" className={cx(small, 'inline-flex items-center')}>Open</a>
