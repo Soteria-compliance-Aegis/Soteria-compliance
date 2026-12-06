@@ -224,3 +224,7 @@ __marimo__/
 
 # The Python "lib/" rule above must not hide the frontend library folder.
 !aegis-compliance/src/lib/
+
+# Node dependencies and build output
+node_modules/
+aegis-compliance/dist/
