@@ -6,7 +6,7 @@
   - Soteria is a technical risk assessment, not legal advice.
   - We say "gap against the rule text", never "violation".
   - A human verifies every quote and rule date before a client report goes out.
-  - No customers, testimonials, prices or statistics are claimed.
+  - No customers, testimonials or statistics are claimed. Prices are the three fixed report tiers below.
 */
 
 export const SITE = {
@@ -25,6 +25,7 @@ export const NAV = [
   { label: 'Pricing', href: '/#pricing' },
   { label: 'Security', href: '/security' },
   { label: 'Notes', href: '/blog' },
+  { label: 'Contact', href: '/contact' },
 ]
 
 export type FrameworkPage = {
@@ -280,39 +281,65 @@ export const STEPS = [
   },
 ]
 
+/*
+  Payment links: paste each tier's Razorpay payment-link URL here. While a link
+  is empty the "Get started" button falls back to the request form, so nothing
+  on the page is a dead end.
+*/
+export const PAYMENT_LINKS: Record<'diagnostic' | 'remediation' | 'threat', string> = {
+  diagnostic: '',
+  remediation: '',
+  threat: '',
+}
+
 export const TIERS = [
   {
-    id: 'scorecard',
-    name: 'Scorecard',
-    tag: 'Free',
-    blurb: 'A one-page read on where you stand.',
-    points: ['One-page scorecard across the seven rubrics', 'Your three highest-confidence gaps, quoted', 'No product access needed'],
-    cta: 'Request a scorecard',
-    interest: 'scorecard',
+    id: 'diagnostic' as const,
+    name: 'Diagnostic',
+    price: '$2,500',
+    blurb: "For teams that want to know where they stand before a buyer's security review does.",
+    points: [
+      'Enterprise Disclosure Posture Index (EDPI) score out of 100',
+      'Status for each of seven frameworks: CA ADMT / CCPA, Colorado SB 26-189, Illinois HB 3773, NYC Local Law 144, Texas TRAIGA, FTC Section 5 and India DPDP',
+      "Trust-center disclosure gaps: what your public pages leave undeclared and why a buyer's reviewer cares",
+      'Methodology and exhibit index, so every finding traces to a page we read',
+      'Delivered in 1 to 3 days',
+    ],
+    cta: 'Get started',
+    interest: 'audit' as const,
   },
   {
-    id: 'audit',
-    name: 'Core audit',
-    tag: 'Scoped per company',
-    blurb: 'The full gap report your buyer will ask for.',
+    id: 'remediation' as const,
+    name: 'Remediation',
+    price: '$4,000',
+    blurb: 'Everything in Diagnostic, plus the fix.',
     points: [
-      'Full gap report with five-part remediation',
-      'NIST AI RMF mapping',
-      'Red-team probe run and report',
-      'Buyer-ready one-page summary',
+      'Statutory remediation schedule, ordered by the date each rule binds you',
+      'Paste-ready replacement wording for your policy and product pages',
+      'Engineering control for each gap, with the owner and the proof that it landed',
+      '30-minute alignment call with a named analyst',
+      'One re-scan of the same pages within 60 days',
+      'Delivered in 1 to 3 days',
     ],
-    cta: 'Talk to us',
-    interest: 'audit',
+    cta: 'Get started',
+    interest: 'audit' as const,
     featured: true,
   },
   {
-    id: 'retainer',
-    name: 'Retainer',
-    tag: 'Monthly',
-    blurb: 'Stay audit-ready as your product and the rules move.',
-    points: ['Drift monitoring on your live pages', 'Re-audits in CI/CD when policy text changes', 'Updates when a rubric changes'],
-    cta: 'Talk to us',
-    interest: 'retainer',
+    id: 'threat' as const,
+    name: 'Threat Analysis & Consequences',
+    price: '$6,500',
+    blurb: 'Everything in Remediation, plus the cost of leaving gaps open.',
+    points: [
+      'Per-gap exposure analysis: who can act on the gap and how',
+      'How an enterprise vendor reviewer reads each gap',
+      'Regulatory and commercial consequence for each open gap',
+      '30-minute alignment call with a named analyst',
+      'One re-scan within 60 days',
+      'Delivered in 1 to 3 days',
+    ],
+    cta: 'Get started',
+    interest: 'audit' as const,
   },
 ]
 
@@ -334,8 +361,8 @@ export const FAQ = [
     a: 'They are stored for your audit and sent to our model provider for grading. We do not use them for anything else. The Security page lists exactly what is stored and where it goes.',
   },
   {
-    q: 'How long does the scorecard take?',
-    a: 'The first scorecard is a one-page read of your public policy text. We will confirm timing when you submit the form.',
+    q: 'How long does a paid report take?',
+    a: 'Reports are delivered in 1 to 3 days after we have your payment and the website address to scan. The free scorecard is a one-page read of your public policy text; we confirm timing when you submit the form.',
   },
   {
     q: 'Do you cover rules outside the US?',
@@ -436,9 +463,27 @@ export const SECURITY = [
 ]
 
 export const TEAM = [
-  { name: '[Founder name]', role: '[Role, e.g. Co-founder, Product]', bio: '[One or two lines on background and why Soteria.]' },
-  { name: '[Founder name]', role: '[Role, e.g. Co-founder, Engineering]', bio: '[One or two lines on background and why Soteria.]' },
+  {
+    name: 'Aaditya Raj',
+    role: 'CEO and Founder',
+    bio: 'Aaditya founded Soteria and leads the product and engineering behind it, including the audit engine that reads a company\'s public AI and privacy disclosures and grades them against the rules enterprise buyers ask about. He is focused on making AI compliance something a startup can answer in days, not months.',
+    linkedin: '',
+  },
+  {
+    name: 'Harjit VS',
+    role: 'COO and Co-founder',
+    bio: 'Harjit co-founded Soteria and runs operations: client conversations, delivery and the day-to-day work of getting each report to a customer on time. He is focused on making sure every engagement is clear, on schedule and useful to the person who has to act on it.',
+    linkedin: '',
+  },
 ]
+
+export const CONTACT = {
+  email: '[CONTACT EMAIL]',
+  phone: '[PHONE]',
+  address: '[BUSINESS ADDRESS]',
+  entity: '[LEGAL ENTITY NAME]',
+  updated: '[DATE]',
+}
 
 export type Post = { slug: string; title: string; date: string; read: string; excerpt: string; body: string[] }
 

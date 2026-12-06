@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { cx } from '../lib/cx'
 import { Link } from '../lib/router'
 import { Reveal } from '../lib/useReveal'
-import { FRAMEWORKS, POSTS, SAMPLE, SECURITY, SITE, TEAM } from './content'
+import { CONTACT, FRAMEWORKS, POSTS, SAMPLE, SECURITY, SITE, TEAM } from './content'
 import { RequestSection } from './Home'
 
 function PageHead({ eyebrow, title, body, children }: { eyebrow: string; title: ReactNode; body?: string; children?: ReactNode }) {
@@ -206,13 +206,15 @@ export function AboutPage() {
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           {TEAM.map((m, i) => (
             <Reveal key={i}>
-              <div className="flex gap-5 rounded-[26px] p-6 ring-1 ring-line-strong sm:p-8">
-                <div aria-hidden className="size-20 shrink-0 rounded-2xl bg-gradient-to-br from-plasma/60 to-ink" />
-                <div>
-                  <h3 className="text-[22px] font-semibold tracking-[-0.025em]">{m.name}</h3>
-                  <p className="font-mono text-[12px] text-faint">{m.role}</p>
-                  <p className="mt-2 text-[15px] leading-relaxed text-muted">{m.bio}</p>
-                </div>
+              <div className="h-full rounded-[26px] p-6 ring-1 ring-line-strong sm:p-8">
+                <h3 className="text-[24px] font-semibold tracking-[-0.025em]">{m.name}</h3>
+                <p className="font-mono text-[12px] text-faint">{m.role}</p>
+                <p className="mt-3 text-[15px] leading-relaxed text-muted">{m.bio}</p>
+                {m.linkedin ? (
+                  <a href={m.linkedin} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-medium underline decoration-plasma decoration-2 underline-offset-[6px]">
+                    LinkedIn <ArrowUpRight className="size-4" aria-hidden />
+                  </a>
+                ) : null}
               </div>
             </Reveal>
           ))}
@@ -296,5 +298,126 @@ export function NotFoundPage() {
         Back to the home page
       </Link>
     </PageHead>
+  )
+}
+
+/* ------------------------------------------------------ policies, contact */
+
+type Section = { h: string; p: string[] }
+
+function Legal({ eyebrow, title, intro, sections }: { eyebrow: string; title: string; intro: string; sections: Section[] }) {
+  return (
+    <>
+      <PageHead eyebrow={eyebrow} title={title} />
+      <article className="mx-auto max-w-[720px] space-y-8 px-5 pb-28 text-[16.5px] leading-[1.7] text-soft sm:px-8">
+        <p className="font-mono text-[12px] text-faint">Last updated: {CONTACT.updated}</p>
+        <p>{intro}</p>
+        {sections.map((x) => (
+          <section key={x.h}>
+            <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-fg">{x.h}</h2>
+            {x.p.map((t, i) => (
+              <p key={i} className="mt-3">{t}</p>
+            ))}
+          </section>
+        ))}
+        <p className="border-t border-line pt-6 text-[13px] text-faint">
+          Questions: <a className="underline underline-offset-4" href="/contact">contact us</a>.
+        </p>
+      </article>
+    </>
+  )
+}
+
+export function RefundPage() {
+  return (
+    <Legal
+      eyebrow="Policy"
+      title="Refund and cancellation policy"
+      intro="Soteria delivers digital compliance-readiness reports. This policy explains when you can cancel or get a refund."
+      sections={[
+        { h: 'Delivery', p: ['We deliver your report within 1 to 3 business days after we receive your payment and the website address we need to scan. If we need something from you to start, we will tell you what it is. The clock starts when we have it.'] },
+        { h: 'Cancel before work starts', p: ['If you cancel before we begin scanning your pages, you get a full refund.'] },
+        { h: 'If we cannot deliver', p: ['If we cannot deliver your report in the agreed time for reasons on our side, you get a full refund.'] },
+        { h: 'After delivery', p: [
+          'Because the report is a digital product that cannot be returned, we do not offer refunds once it has been delivered, except in the cases below.',
+          'If the report contains a material factual error about what your public pages say, we will correct it, or refund you if we cannot.',
+          'If the scan could not read your public pages and the report is therefore empty or unusable, we will rescan, or refund you if we still cannot.',
+        ] },
+        { h: 'How refunds are paid', p: ['Refunds go back to the original payment method. The time to reach your account is usually 5 to 10 business days and depends on your bank or card issuer.'] },
+        { h: 'How to ask', p: [`Email ${CONTACT.email} with your report ID or payment reference and a short reason.`] },
+      ]}
+    />
+  )
+}
+
+export function TermsPage() {
+  return (
+    <Legal
+      eyebrow="Legal"
+      title="Terms of service"
+      intro="These terms apply to services provided by Soteria to the person or company that orders a report."
+      sections={[
+        { h: '1. Who we are', p: [`Soteria (${CONTACT.entity}), ${CONTACT.address}.`] },
+        { h: '2. What we provide', p: ['We scan the public pages of a website you name and grade the disclosures we can read against the AI and privacy rules listed in your chosen package. The package you buy (Diagnostic, Remediation or Threat Analysis & Consequences) sets what is included.'] },
+        { h: '3. What we do not provide', p: ['Our reports are technical compliance-readiness documentation. They are not legal advice, a legal opinion or a certification that you comply with any law. They score public disclosures only. They do not assess your source code, model behaviour or internal processes, and they are not a penetration test. Get legal advice before relying on a report for a legal decision.'] },
+        { h: '4. Limits of the scan', p: ['We grade only the text we can read on your public pages. Policy behind a login, inside a PDF or shown only by client-side scripts may not be read. Laws and court rulings change, so a report reflects the position on the audit date.'] },
+        { h: '5. Your responsibilities', p: ['Give us a website you are allowed to have scanned, and answer our questions promptly. You decide what to do with the findings.'] },
+        { h: '6. Payment', p: ['Prices are listed in US dollars and are fixed for the package you order. Payments are processed by Razorpay. Bank or card fees on international payments may apply. See our refund and cancellation policy for refunds.'] },
+        { h: '7. Confidentiality', p: ['Your report is confidential to you. We will not share it with others without your permission, except where the law requires.'] },
+        { h: '8. Intellectual property', p: ['You may use your report internally and share it with your own advisers and customers. We keep our methods and software.'] },
+        { h: '9. Liability', p: ['To the extent the law allows, our total liability for any claim about a report is limited to the amount you paid for that report. We are not liable for indirect or consequential losses.'] },
+        { h: '10. Changes and governing law', p: ['We may update these terms; the version on this page when you order applies to your order. [GOVERNING LAW AND COURTS]'] },
+        { h: '11. Contact', p: [CONTACT.email] },
+      ]}
+    />
+  )
+}
+
+export function PrivacyPage() {
+  return (
+    <Legal
+      eyebrow="Legal"
+      title="Privacy policy"
+      intro="This page explains what personal data Soteria collects through this website and the reports we deliver, why, and who handles it."
+      sections={[
+        { h: 'What we collect', p: [
+          'Request form: your name, work email, company, optional role, what you are interested in, any message you write, and whether you agreed to be contacted.',
+          'Report orders: the website address and any documents you send us for grading, and your name and email for the order.',
+          'Payments: processed by Razorpay. We receive the payment status, amount and a payment reference; we do not see or store your card number.',
+          'Site analytics: if enabled, PostHog records page views and button clicks. Autocapture and session recording are switched off, and nothing is loaded until a project key is configured.',
+        ] },
+        { h: 'Why we use it', p: ['To reply to your request, produce and deliver your report, take payment, prevent abuse of the form and understand which pages are useful. We do not sell personal data.'] },
+        { h: 'Who handles it', p: [
+          'Our database host stores form submissions, orders and findings.',
+          'Policy text you send leaves our servers only inside the grading call to our model provider (Groq).',
+          'Razorpay processes payments. PostHog processes analytics when enabled.',
+        ] },
+        { h: 'How long we keep it', p: ['[RETENTION PERIOD] unless the law requires longer.'] },
+        { h: 'Your choices', p: [`You can ask us to access, correct or delete your personal data by writing to ${CONTACT.email}. We will reply within [RESPONSE TIME].`] },
+        { h: 'Grievance contact', p: [`[NAME OF GRIEVANCE CONTACT], ${CONTACT.email}`] },
+      ]}
+    />
+  )
+}
+
+export function ContactPage() {
+  return (
+    <>
+      <PageHead eyebrow="Contact" title="Talk to Soteria." body="Questions about a report, a payment or a refund? Write to us and a person will reply." />
+      <section className="mx-auto grid max-w-[1000px] gap-4 px-5 pb-20 sm:px-8 md:grid-cols-2">
+        {[
+          ['Business', CONTACT.entity],
+          ['Email', CONTACT.email],
+          ['Phone', CONTACT.phone],
+          ['Address', CONTACT.address],
+        ].map(([k, v]) => (
+          <div key={k} className="rounded-[26px] bg-surface p-8 ring-1 ring-line">
+            <p className="eyebrow-mono text-faint">{k}</p>
+            <p className="mt-3 text-[18px] text-fg">{v}</p>
+          </div>
+        ))}
+      </section>
+      <RequestSection />
+    </>
   )
 }

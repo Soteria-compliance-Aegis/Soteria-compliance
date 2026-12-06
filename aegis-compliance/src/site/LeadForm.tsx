@@ -8,8 +8,7 @@ import { submitLead } from '../lib/portal'
 
 const INTERESTS: { id: Interest; label: string }[] = [
   { id: 'scorecard', label: 'Free scorecard' },
-  { id: 'audit', label: 'Core audit' },
-  { id: 'retainer', label: 'Retainer' },
+  { id: 'audit', label: 'A paid report' },
   { id: 'other', label: 'Something else' },
 ]
 

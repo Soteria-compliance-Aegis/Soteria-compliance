@@ -112,6 +112,10 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                 { label: 'About', href: '/about' },
                 { label: 'Security', href: '/security' },
                 { label: 'Notes', href: '/blog' },
+                { label: 'Contact', href: '/contact' },
+                { label: 'Refund policy', href: '/refund-policy' },
+                { label: 'Terms', href: '/terms' },
+                { label: 'Privacy', href: '/privacy' },
                 { label: 'Request a scorecard', href: '/#request' },
                 { label: 'Team login', href: '/admin' },
               ]}

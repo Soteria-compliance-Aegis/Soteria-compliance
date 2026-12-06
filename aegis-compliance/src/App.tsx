@@ -13,7 +13,7 @@ import { NotFound } from './pages/NotFound'
 import { Workspace } from './pages/Workspace'
 import { SiteLayout } from './site/SiteLayout'
 import { Home } from './site/Home'
-import { AboutPage, BlogIndex, BlogPost, FrameworkDetail, FrameworksIndex, NotFoundPage, SamplePage, SecurityPage } from './site/Pages'
+import { AboutPage, BlogIndex, BlogPost, ContactPage, FrameworkDetail, FrameworksIndex, NotFoundPage, PrivacyPage, RefundPage, SamplePage, SecurityPage, TermsPage } from './site/Pages'
 
 /*
   Two apps in one bundle. The public site lives at '/', the admin portal at
@@ -30,6 +30,10 @@ function PublicSite() {
   else if (path === '/sample') page = <SamplePage />
   else if (path === '/about') page = <AboutPage />
   else if (path === '/security') page = <SecurityPage />
+  else if (path === '/contact') page = <ContactPage />
+  else if (path === '/refund-policy') page = <RefundPage />
+  else if (path === '/terms') page = <TermsPage />
+  else if (path === '/privacy') page = <PrivacyPage />
   else if (path === '/blog') page = <BlogIndex />
   else if (path.startsWith('/blog/')) page = <BlogPost slug={path.split('/')[2]} />
   return <SiteLayout>{page}</SiteLayout>
@@ -106,7 +110,7 @@ export function App() {
       if (!/^\/(frameworks|blog)\//.test(path) || path === '/') {
         /* keep the default title from index.html on the home page */
       }
-      const names: Record<string, string> = { '/frameworks': 'Frameworks', '/sample': 'Sample scorecard', '/about': 'About', '/security': 'Security', '/blog': 'Notes' }
+      const names: Record<string, string> = { '/frameworks': 'Frameworks', '/sample': 'Sample scorecard', '/about': 'About', '/security': 'Security', '/blog': 'Notes', '/contact': 'Contact', '/refund-policy': 'Refund and cancellation policy', '/terms': 'Terms of service', '/privacy': 'Privacy policy' }
       document.title = names[path] ? `${names[path]} | Soteria` : 'Soteria | Pass enterprise AI review in days, not quarters'
     }
   }, [path, isAdmin])

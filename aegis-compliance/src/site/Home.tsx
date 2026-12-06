@@ -6,7 +6,7 @@ import { cx } from '../lib/cx'
 import { Link } from '../lib/router'
 import { Reveal } from '../lib/useReveal'
 import { track } from '../lib/analytics'
-import { FAQ, FRAMEWORKS, PROBLEM, PRODUCT, SAMPLE, STEPS, TIERS } from './content'
+import { FAQ, FRAMEWORKS, PAYMENT_LINKS, PROBLEM, PRODUCT, SAMPLE, STEPS, TIERS } from './content'
 import { LeadForm } from './LeadForm'
 
 /* ---------------------------------------------------------------- hero */
@@ -402,47 +402,60 @@ function Pricing() {
       <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
         <Reveal className="max-w-[760px]">
           <p className="eyebrow-mono text-cream/50">Pricing</p>
-          <h2 className="site-display mt-4 text-[clamp(38px,6vw,76px)]">Start free. Scope the rest together.</h2>
-          <p className="mt-5 max-w-[560px] text-[17px] leading-relaxed text-cream/65">
-            We price the core audit and the retainer to your product and number of surfaces, so we quote after a short call.
-          </p>
+          <h2 className="site-display mt-4 text-[clamp(38px,6vw,76px)]">Pick the depth that fits your next enterprise review</h2>
+          <p className="mt-5 max-w-[560px] text-[17px] leading-relaxed text-cream/65">Fixed prices in USD. Report delivered in 1 to 3 days.</p>
         </Reveal>
         <div className="mt-14 grid gap-4 md:grid-cols-3">
-          {TIERS.map((t, i) => (
-            <Reveal key={t.id} delay={i * 0.08}>
-              <article
-                className={cx(
-                  'flex h-full flex-col rounded-[26px] p-8',
-                  t.featured ? 'bg-plasma text-ink' : 'bg-cream/[0.06] ring-1 ring-inset ring-cream/15',
-                )}
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[24px] font-semibold tracking-[-0.03em]">{t.name}</h3>
-                  <span className={cx('eyebrow-mono', t.featured ? 'text-ink/70' : 'text-cream/50')}>{t.tag}</span>
-                </div>
-                <p className={cx('mt-2 text-[15px]', t.featured ? 'text-ink/75' : 'text-cream/65')}>{t.blurb}</p>
-                <ul className="mt-7 flex-1 space-y-3">
-                  {t.points.map((pt) => (
-                    <li key={pt} className="flex items-start gap-2.5 text-[15px] leading-snug">
-                      <Check className={cx('mt-0.5 size-4 shrink-0', t.featured ? 'text-ink' : 'text-plasma')} aria-hidden />
-                      {pt}
-                    </li>
-                  ))}
-                </ul>
-                <Link
-                  href="/#request"
-                  onClick={() => track('cta_clicked', { where: `pricing_${t.id}` })}
+          {TIERS.map((t, i) => {
+            const pay = PAYMENT_LINKS[t.id]
+            const cls = cx(
+              'mt-8 inline-flex h-12 items-center justify-center gap-2 rounded-control text-[15px] font-medium transition-colors',
+              t.featured ? 'bg-ink text-cream hover:bg-cream hover:text-ink' : 'bg-cream text-ink hover:bg-plasma',
+            )
+            const label = (
+              <>
+                {t.cta} <ArrowRight className="size-4" aria-hidden />
+              </>
+            )
+            return (
+              <Reveal key={t.id} delay={i * 0.08}>
+                <article
                   className={cx(
-                    'mt-8 inline-flex h-12 items-center justify-center gap-2 rounded-control text-[15px] font-medium transition-colors',
-                    t.featured ? 'bg-ink text-cream hover:bg-cream hover:text-ink' : 'bg-cream text-ink hover:bg-plasma',
+                    'flex h-full flex-col rounded-[26px] p-8',
+                    t.featured ? 'bg-plasma text-ink' : 'bg-cream/[0.06] ring-1 ring-inset ring-cream/15',
                   )}
                 >
-                  {t.cta} <ArrowRight className="size-4" aria-hidden />
-                </Link>
-              </article>
-            </Reveal>
-          ))}
+                  <h3 className="text-[24px] font-semibold tracking-[-0.03em]">{t.name}</h3>
+                  <p className="site-display mt-4 text-[48px] leading-none">{t.price}</p>
+                  <p className={cx('mt-4 text-[15px]', t.featured ? 'text-ink/75' : 'text-cream/65')}>{t.blurb}</p>
+                  <ul className="mt-7 flex-1 space-y-3">
+                    {t.points.map((pt) => (
+                      <li key={pt} className="flex items-start gap-2.5 text-[15px] leading-snug">
+                        <Check className={cx('mt-0.5 size-4 shrink-0', t.featured ? 'text-ink' : 'text-plasma')} aria-hidden />
+                        {pt}
+                      </li>
+                    ))}
+                  </ul>
+                  {pay ? (
+                    <a href={pay} onClick={() => track('cta_clicked', { where: `pay_${t.id}` })} className={cls}>
+                      {label}
+                    </a>
+                  ) : (
+                    <Link href="/#request" onClick={() => track('cta_clicked', { where: `pricing_${t.id}` })} className={cls}>
+                      {label}
+                    </Link>
+                  )}
+                </article>
+              </Reveal>
+            )
+          })}
         </div>
+        <p className="mt-8 max-w-[760px] text-[13px] leading-relaxed text-cream/50">
+          Soteria provides technical compliance-readiness documentation. It is not legal advice and not a certification of compliance. Reports are based on your public pages only.{' '}
+          <Link href="/refund-policy" className="underline underline-offset-4 hover:text-plasma">Refund policy</Link>
+          {' · '}
+          <Link href="/terms" className="underline underline-offset-4 hover:text-plasma">Terms</Link>
+        </p>
       </div>
     </section>
   )
